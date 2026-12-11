@@ -1,22 +1,18 @@
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
     // Applications : lecture publique, écriture réservée à l'administrateur
     match /apps/{appId} {
       allow read: if true;
-
       allow write: if request.auth != null
                    && request.auth.uid == "iyTLwY6dN2cV45D8fnyDMSroVno2";
     }
 
     // Avis : lecture publique
     match /reviews/{reviewId} {
-
-      // Création d'un avis par un utilisateur connecté
       allow read: if true;
 
+      // Création d'un avis par un utilisateur connecté avec Google
       allow create: if request.auth != null
                     && request.resource.data.uid == request.auth.uid
                     && request.resource.data.rating is int
@@ -35,6 +31,11 @@ service cloud.firestore {
       // Suppression réservée à l'administrateur
       allow delete: if request.auth != null
                     && request.auth.uid == "iyTLwY6dN2cV45D8fnyDMSroVno2";
+    }
+
+    // Profil utilisateur, favoris et suivi des versions téléchargées
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
     }
   }
 }
