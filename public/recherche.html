@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Recherche</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="main">
@@ -29,7 +29,6 @@
       esc,
       getDownloadsMap,
       getOutdatedDownloads,
-      hexToTint,
       miniDlBtnHtml,
       normalizeApp,
       renderTabbar,
@@ -38,7 +37,7 @@
       tileHtml,
       updateProfileButton,
       withLoading
-    } from "/js/nav.js";
+    } from "/js/nav.js?v=3";
     import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     renderTopbar();
@@ -83,8 +82,8 @@
         const btnHtml = miniDlBtnHtml(a, rec, hasUpdate, isDone);
 
         return `
-          <div class="app-row" style="background:${hexToTint(a.accentColor, 0.03)};cursor:pointer" data-open="${esc(a.id)}">
-            <span class="app-rank tabular-nums" style="color:${esc(a.accentColor)}">${idx + 1}</span>
+          <div class="app-row" style="cursor:pointer" data-open="${esc(a.id)}">
+            <span class="app-rank tabular-nums">${idx + 1}</span>
             ${tileHtml(a)}
             <div class="app-meta">
               <div class="app-name">${esc(a.name)}</div>
