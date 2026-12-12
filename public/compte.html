@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Compte &amp; Mises à jour</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="main"><p class="muted">Chargement…</p></main>
@@ -28,9 +28,9 @@
       tileHtml,
       updateProfileButton,
       withLoading
-    } from "/js/nav.js";
+    } from "/js/nav.js?v=3";
     import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { GoogleAuthProvider, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     renderTopbar();
     renderTabbar("library");
@@ -53,6 +53,18 @@
       }
       }, false);
 
+      try {
+        const redirectRes = await getRedirectResult(auth);
+        if (redirectRes?.user) {
+          await syncGoogleProfile(redirectRes.user, apps);
+          showToast(`Connecté en tant que ${redirectRes.user.displayName || "compte Google"}`);
+        }
+      } catch (err) {
+        if (err?.code === "auth/unauthorized-domain") {
+          showToast("Domaine non autorisé dans Firebase Auth");
+        }
+      }
+
       onAuthStateChanged(auth, async user => {
         currentUser = user;
         if (user) {
@@ -68,18 +80,26 @@
     async function handleGoogleLogin() {
       authBusy = true;
       render();
+      const provider = new GoogleAuthProvider();
       try {
         await withLoading(async () => {
-          const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+          const cred = await signInWithPopup(auth, provider);
           await syncGoogleProfile(cred.user, apps);
           showToast(`Connecté en tant que ${cred.user.displayName || "compte Google"}`);
         }, true);
       } catch (err) {
         const code = err?.code || "";
+        if (
+          code === "auth/popup-blocked" ||
+          code === "auth/operation-not-supported-in-this-environment" ||
+          code === "auth/cancelled-popup-request"
+        ) {
+          showToast("Redirection vers Google…");
+          await signInWithRedirect(auth, provider);
+          return;
+        }
         if (code === "auth/unauthorized-domain") {
           showToast("Domaine non autorisé dans Firebase Auth");
-        } else if (code === "auth/popup-blocked") {
-          showToast("Autorisez les pop-ups pour Google");
         } else {
           showToast("Connexion Google annulée ou indisponible");
         }
@@ -218,7 +238,7 @@
                   name,
                   logoSrc: rec.logoSrc || (rec.logo ? `data:image/png;base64,${rec.logo}` : ""),
                   initials: rec.initials || name.slice(0, 2).toUpperCase(),
-                  accentColor: rec.color || "#2563EB"
+                  accentColor: rec.color || "#0284C7"
                 };
                 return `
                   <div class="app-row" style="cursor:pointer" data-open="${esc(appObj.id)}">
@@ -327,7 +347,7 @@
           updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
           if (target.downloadUrl) {
             window.open(target.downloadUrl, "_blank", "noopener,noreferrer");
-            showToast(`Mise à jour de ${target.name} v${target.version} lancée`);
+            showToast(`Téléchargement de ${target.name} v${target.version} lancé`);
           } else {
             location.href = `/apps/${encodeURIComponent(target.id)}`;
           }
