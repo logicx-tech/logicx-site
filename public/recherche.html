@@ -1,72 +1,150 @@
-
 <!doctype html>
 <html lang="fr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Recherche</title>
+  <title>LogicX Store – Recherche</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="recherche">
+<body>
   <main class="page" id="main">
-    <input id="q" class="field" type="search" placeholder="Rechercher une application" aria-label="Rechercher une application">
-    <p class="muted" id="count"></p>
-    <div id="results" style="display:flex;flex-direction:column;gap:12px"></div>
+    <div class="search-wrap">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="q" class="search-input" type="search" placeholder="Rechercher apps, outils PC, jeux..." aria-label="Rechercher une application">
+    </div>
+    <div class="chips-row" id="filters">
+      <button type="button" class="chip active" data-plat="all">Tout</button>
+      <button type="button" class="chip" data-plat="pc">PC</button>
+      <button type="button" class="chip" data-plat="web">Web</button>
+      <button type="button" class="chip" data-plat="android">Android</button>
+    </div>
+    <p class="muted tabular-nums" id="count" style="margin:0"></p>
+    <div id="results"></div>
   </main>
-
   <script type="module">
-    import { db } from "/js/config.js";
-    import { renderTopbar, renderTabbar, esc } from "/js/nav.js";
+    import { auth, db } from "/js/config.js";
+    import {
+      addDownload,
+      compareSemver,
+      esc,
+      getDownloadsMap,
+      getOutdatedDownloads,
+      hexToTint,
+      miniDlBtnHtml,
+      normalizeApp,
+      renderTabbar,
+      renderTopbar,
+      showToast,
+      tileHtml,
+      updateProfileButton,
+      withLoading
+    } from "/js/nav.js";
     import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     renderTopbar();
-    renderTabbar("recherche");
+    renderTabbar("explore");
 
-    const snap = await getDocs(collection(db, "apps"));
-    const apps = snap.docs.map(d => d.data());
+    const snap = await withLoading(() => getDocs(collection(db, "apps")), false);
+    const apps = snap.docs.map(d => normalizeApp(d.data(), d.id));
+    renderTabbar("explore", apps);
 
+    let platFilter = "all";
     const input = document.getElementById("q");
     const results = document.getElementById("results");
     const count = document.getElementById("count");
 
     function show() {
       const q = input.value.trim().toLowerCase();
+      const base =
+        platFilter === "pc"
+          ? apps.filter(a => a.deviceTarget === "pc" || a.deviceTarget === "multi")
+          : platFilter === "web"
+            ? apps.filter(a => a.deviceTarget === "web" || a.platformLabel.toLowerCase().includes("web"))
+            : platFilter === "android"
+              ? apps.filter(a => a.deviceTarget === "android" || a.deviceTarget === "multi")
+              : apps;
 
-      // Ne rien afficher si aucun mot-clé n'est saisi
-      if (!q) {
-        count.textContent = "";
-        results.innerHTML = "";
+      const list = q
+        ? base.filter(a => `${a.name} ${a.category} ${a.platformLabel} ${a.shortDesc} ${a.description}`.toLowerCase().includes(q))
+        : base;
+
+      count.textContent = `${list.length} application${list.length > 1 ? "s" : ""}`;
+
+      if (list.length === 0) {
+        results.innerHTML = `<div class="card-soft" style="text-align:center;padding:28px 16px"><p class="muted" style="margin:0">Aucune application trouvée.</p></div>`;
         return;
       }
 
-      // Rechercher dans le nom, la catégorie et la description
-      const list = apps.filter(a =>
-        `${a.name || ""} ${a.category || ""} ${a.description || ""}`
-          .toLowerCase()
-          .includes(q)
-      );
+      const dlMap = getDownloadsMap();
+      results.innerHTML = `<div class="list-box">${list.map((a, idx) => {
+        const rec = dlMap[a.id];
+        const hasUpdate = Boolean(rec && compareSemver(a.version, rec.version) > 0);
+        const isDone = Boolean(rec && !hasUpdate);
+        const btnHtml = miniDlBtnHtml(a, rec, hasUpdate, isDone);
 
-      count.textContent = `${list.length} résultat${list.length > 1 ? "s" : ""}`;
-
-      results.innerHTML = list.map(a => `
-        <a class="card row" href="/apps/${encodeURIComponent(a.slug)}">
-          <div class="tile" style="background:${esc(a.color || "#0369A1")}">${esc(a.initials || "")}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:600">${esc(a.name || "")}</div>
-            <div class="muted">${esc(a.category || "")} · v${esc(a.version || "")}</div>
+        return `
+          <div class="app-row" style="background:${hexToTint(a.accentColor, 0.03)};cursor:pointer" data-open="${esc(a.id)}">
+            <span class="app-rank tabular-nums" style="color:${esc(a.accentColor)}">${idx + 1}</span>
+            ${tileHtml(a)}
+            <div class="app-meta">
+              <div class="app-name">${esc(a.name)}</div>
+              <div class="app-sub">
+                <span>${esc(a.category)}</span>
+                <span aria-hidden="true">·</span>
+                <span>${esc(a.platformLabel)}</span>
+                <span aria-hidden="true">·</span>
+                <span class="tabular-nums">${esc(a.sizeLabel)}</span>
+              </div>
+            </div>
+            ${btnHtml}
           </div>
-          <span class="pill">Voir</span>
-        </a>
-      `).join("");
+        `;
+      }).join("")}</div>`;
 
-      if (list.length === 0) {
-        results.innerHTML = `<p class="muted">Aucune application trouvée.</p>`;
-      }
+      results.querySelectorAll("[data-dl]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          const target = apps.find(x => x.id === btn.getAttribute("data-dl"));
+          if (!target) return;
+          if (target.deviceTarget === "web") {
+            const url = target.webUrl || target.downloadUrl;
+            if (url) {
+              window.open(url, "_blank", "noopener,noreferrer");
+              showToast(`Ouverture de ${target.name} dans le navigateur`);
+            } else {
+              location.href = `/apps/${encodeURIComponent(target.id)}`;
+            }
+            return;
+          }
+          addDownload(target);
+          renderTabbar("explore", apps);
+          updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+          if (target.downloadUrl) {
+            window.open(target.downloadUrl, "_blank", "noopener,noreferrer");
+            showToast(`Téléchargement de ${target.name} v${target.version} lancé`);
+          } else {
+            location.href = `/apps/${encodeURIComponent(target.id)}`;
+          }
+          show();
+        });
+      });
+
+      results.querySelectorAll("[data-open]").forEach(el => {
+        el.addEventListener("click", () => {
+          location.href = `/apps/${encodeURIComponent(el.getAttribute("data-open"))}`;
+        });
+      });
     }
 
-    input.addEventListener("input", show);
+    document.getElementById("filters").addEventListener("click", e => {
+      const btn = e.target.closest("[data-plat]");
+      if (!btn) return;
+      platFilter = btn.getAttribute("data-plat") || "all";
+      document.querySelectorAll("#filters .chip").forEach(c => c.classList.toggle("active", c === btn));
+      show();
+    });
 
-    // Initialisation : aucun résultat affiché au chargement
+    input.addEventListener("input", show);
     show();
   </script>
 </body>
