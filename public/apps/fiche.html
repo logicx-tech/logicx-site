@@ -704,4 +704,107 @@
       document.getElementById("review-form")?.addEventListener("submit", async e => {
         e.preventDefault();
         const author = composerName.trim() || auth.currentUser?.displayName || "Utilisateur LogicX";
-        const body = text_trim();
+        const body = composerText.trim();
+        const now = Date.now();
+        const localItem = {
+          id: `rev-${now}-${Math.random().toString(36).slice(2, 6)}`,
+          name: author,
+          rating: composerRating,
+          text: body,
+          highlights: selectedHighlights,
+          date: new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }),
+          createdAt: now
+        };
+
+        if (auth.currentUser) {
+          try {
+            const docRef = await withLoading(() => addDoc(collection(db, "reviews"), {
+              appSlug: a.id,
+              uid: auth.currentUser.uid,
+              name: author,
+              rating: Math.round(composerRating),
+              text: body,
+              highlights: selectedHighlights,
+              createdAt: serverTimestamp()
+            }), true);
+            localItem.id = docRef.id;
+            cloudReviews = [localItem, ...cloudReviews];
+          } catch {
+            addLocalReview(a.id, localItem);
+          }
+        } else {
+          addLocalReview(a.id, localItem);
+        }
+
+        justPublished = localItem;
+        isComposing = false;
+        composerRating = 5;
+        selectedHighlights = [];
+        composerText = "";
+        showToast("Votre avis a été publié");
+        render();
+      });
+
+      document.getElementById("close-published")?.addEventListener("click", () => {
+        justPublished = null;
+        render();
+      });
+
+      document.getElementById("share-published")?.addEventListener("click", async () => {
+        if (!justPublished) return;
+        const res = await shareContent({
+          title: `Mon avis sur ${a.name}`,
+          text: formatReviewShareText(a.name, justPublished),
+          url: location.href
+        });
+        showToast(res === "shared" ? "Avis partagé" : "Avis copié dans le presse-papiers");
+      });
+
+      document.getElementById("copy-published")?.addEventListener("click", async () => {
+        if (!justPublished || !navigator.clipboard) return;
+        try {
+          await navigator.clipboard.writeText(formatReviewShareText(a.name, justPublished));
+          copiedId = justPublished.id;
+          showToast("Texte de l'avis copié");
+          render();
+        } catch {}
+      });
+
+      main.querySelectorAll("[data-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          filterMode = btn.getAttribute("data-filter") || "all";
+          render();
+        });
+      });
+
+      document.getElementById("rev-sort")?.addEventListener("change", e => {
+        sortMode = e.target.value;
+        render();
+      });
+
+      main.querySelectorAll("[data-helpful]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          toggleHelpfulVote(a.id, btn.getAttribute("data-helpful"));
+          render();
+        });
+      });
+
+      main.querySelectorAll("[data-share-rev]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const rid = btn.getAttribute("data-share-rev");
+          const target = allReviews.find(r => r.id === rid);
+          if (!target) return;
+          const res = await shareContent({
+            title: `Avis sur ${a.name}`,
+            text: formatReviewShareText(a.name, target),
+            url: location.href
+          });
+          showToast(res === "shared" ? "Avis partagé" : "Avis copié dans le presse-papiers");
+        });
+      });
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
