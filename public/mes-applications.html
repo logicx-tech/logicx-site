@@ -3,75 +3,214 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Mes applications</title>
+  <title>LogicX Store – Bibliothèque</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="apps">
-  <main class="page" id="main"></main>
-
+<body>
+  <main class="page" id="main"><p class="muted">Chargement de votre bibliothèque…</p></main>
   <script type="module">
-    import { renderTopbar, renderTabbar, esc, getDownloads, removeDownload, markAllSeen, isInterrompu } from "/js/nav.js";
+    import { auth, db } from "/js/config.js";
+    import {
+      addDownload,
+      compareSemver,
+      esc,
+      getDownloads,
+      getNotifyUpdates,
+      getOutdatedDownloads,
+      getPseudo,
+      getSavedAppIds,
+      hexToTint,
+      miniDlBtnHtml,
+      markAllSeen,
+      normalizeApp,
+      removeDownload,
+      renderTabbar,
+      renderTopbar,
+      showToast,
+      syncGoogleProfile,
+      tileHtml,
+      updateProfileButton,
+      withLoading
+    } from "/js/nav.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     renderTopbar();
-    markAllSeen();       // la liste est consultée : les nouveautés ne comptent plus dans le badge
-    renderTabbar("apps");
+    markAllSeen();
+    renderTabbar("library");
 
     const main = document.getElementById("main");
-    const mo = octets => (octets / 1048576).toFixed(1) + " Mo";
+    let apps = [];
 
-    function render() {
-      const list = getDownloads();
-      main.innerHTML = `
-        <div>
-          <h1 style="margin:0;font-size:22px;font-weight:800">Mes applications</h1>
-          <span class="muted">Vos téléchargements depuis ce site</span>
-        </div>
-        ${list.length ? list.map(d => {
-          const interrompu = isInterrompu(d);
-          const enCours = d.status === "en cours" && !interrompu;
-
-          const icone = d.logo
-            ? `<img src="data:image/png;base64,${d.logo}" alt="" style="width:56px;height:56px;border-radius:14px;object-fit:cover;flex-shrink:0">`
-            : `<div style="width:56px;height:56px;border-radius:14px;background:${esc(d.color || "#f59e0b")};color:#FFFFFF;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0">${esc(d.initials)}</div>`;
-
-          let sous = "";
-          let action = "";
-          if (enCours) {
-            const pct = d.progress || 0;
-            sous = `
-              <div style="height:4px;background:#E2E8F0;border-radius:999px;overflow:hidden;margin:6px 0 4px">
-                <div style="height:100%;width:${pct}%;background:#0284c7"></div>
-              </div>
-              <div class="muted" style="font-size:12px">${pct} % · ${d.total ? mo(d.recu || 0) + " sur " + mo(d.total) : "Téléchargement en cours"}</div>`;
-          } else if (interrompu) {
-            sous = `<div class="muted" style="font-size:12px">Téléchargement interrompu · ${d.progress || 0} %</div>`;
-            action = `<a href="/apps/${encodeURIComponent(d.slug)}" style="font-size:12px;font-weight:600;color:#0284c7;padding:6px 12px;border:1px solid #0284c7;border-radius:999px">Reprendre</a>`;
-          } else {
-            sous = `<div class="muted" style="font-size:12px">Version ${esc(d.version)} · Téléchargé${d.total ? " · " + mo(d.total) : ""}</div>`;
-            action = `<button class="remove" data-slug="${esc(d.slug)}" style="border:none;cursor:pointer;background:#F1F5F9;color:#475569;font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px">Retirer</button>`;
-          }
-
-          return `
-            <div class="card row" style="display:flex;align-items:center;gap:12px">
-              ${icone}
-              <div style="flex:1;min-width:0">
-                <div style="font-size:15px;font-weight:600">${esc(d.name)}</div>
-                ${sous}
-              </div>
-              ${action}
-            </div>`;
-        }).join("")
-        : `<div class="card"><p class="muted" style="margin:0">Aucun téléchargement pour le moment. Les applications que vous téléchargez apparaîtront ici.</p></div>`}
-        <p class="muted" style="font-size:12px;line-height:1.5">Pour retrouver cette liste sur tous vos appareils et recevoir les mises à jour, connectez-vous avec Google dans <a href="/compte" style="color:#0369A1;font-weight:600">Compte</a>.</p>
-      `;
-
-      main.querySelectorAll(".remove").forEach(b => b.addEventListener("click", () => {
-        removeDownload(b.dataset.slug);
+    async function init() {
+      await withLoading(async () => {
+      try {
+        const snap = await getDocs(collection(db, "apps"));
+        apps = snap.docs.map(d => normalizeApp(d.data(), d.id));
+      } catch {
+        apps = [];
+      }
+      onAuthStateChanged(auth, async user => {
+        if (user) {
+          await syncGoogleProfile(user, apps);
+        }
+        renderTabbar("library", apps);
+        updateProfileButton(user, getOutdatedDownloads(apps).length);
         render();
-      }));
+      });
+      }, false);
+      renderTabbar("library", apps);
+      render();
     }
 
-    render();
+    function render() {
+      const dlList = getDownloads();
+      const savedIds = getSavedAppIds();
+      const outdated = getOutdatedDownloads(apps);
+      const notifyOn = getNotifyUpdates();
+      const user = auth.currentUser;
+      const pseudo = getPseudo();
+
+      const savedApps = apps.filter(a => savedIds.includes(a.id));
+
+      function rowFromDownload(rec) {
+        const live = apps.find(a => a.id === rec.slug);
+        const name = live?.name || rec.name || rec.slug;
+        const accent = live?.accentColor || rec.color || "#2563EB";
+        const hasUpdate = Boolean(live && compareSemver(live.version, rec.version) > 0);
+        const appObj = live || {
+          id: rec.slug,
+          name,
+          logoSrc: rec.logoSrc || (rec.logo ? `data:image/png;base64,${rec.logo}` : ""),
+          initials: rec.initials || name.slice(0, 2).toUpperCase(),
+          accentColor: accent,
+          platformLabel: rec.platformLabel || "Android",
+          sizeLabel: rec.sizeLabel || "--",
+          version: rec.version || "1.0"
+        };
+
+        return `
+          <div class="app-row" style="background:${hexToTint(accent, 0.03)};cursor:pointer" data-open="${esc(appObj.id)}">
+            ${tileHtml(appObj)}
+            <div class="app-meta">
+              <div class="app-name">${esc(name)}</div>
+              <div class="app-sub">
+                <span class="tabular-nums">v${esc(rec.version)}</span>
+                ${hasUpdate ? `<span style="color:#D97706;font-weight:700">→ v${esc(live.version)} dispo</span>` : `<span>· ${esc(appObj.platformLabel)}</span>`}
+              </div>
+            </div>
+            ${hasUpdate ? `
+              <button type="button" class="btn-dl-mini is-update" data-update="${esc(live.id)}">Maj v${esc(live.version)}</button>
+            ` : `
+              <button type="button" class="mini-btn" data-remove="${esc(rec.slug)}">Retirer</button>
+            `}
+          </div>
+        `;
+      }
+
+      function rowFromSaved(app) {
+        const rec = dlList.find(d => d.slug === app.id);
+        const hasUpdate = Boolean(rec && compareSemver(app.version, rec.version) > 0);
+        const btnHtml = hasUpdate
+          ? `<button type="button" class="btn-dl-mini is-update" data-update="${esc(app.id)}">Maj v${esc(app.version)}</button>`
+          : rec
+            ? `<button type="button" class="btn-dl-mini is-done" data-update="${esc(app.id)}">✓ Téléchargé</button>`
+            : `<button type="button" class="btn-dl-mini" style="background:${esc(app.accentColor)}" data-update="${esc(app.id)}">Télécharger</button>`;
+
+        return `
+          <div class="app-row" style="background:${hexToTint(app.accentColor, 0.03)};cursor:pointer" data-open="${esc(app.id)}">
+            ${tileHtml(app)}
+            <div class="app-meta">
+              <div class="app-name">${esc(app.name)}</div>
+              <div class="app-sub">
+                <span>${esc(app.platformLabel)}</span>
+                <span aria-hidden="true">·</span>
+                <span class="tabular-nums">${esc(app.sizeLabel)}</span>
+              </div>
+            </div>
+            ${btnHtml}
+          </div>
+        `;
+      }
+
+      main.innerHTML = `
+        ${notifyOn && outdated.length > 0 ? `
+          <div class="card" style="background:var(--amber-bg);border-color:var(--amber-border);display:flex;flex-direction:column;gap:10px">
+            <div style="font-size:12.5px;font-weight:800;color:#92400E">
+              ${outdated.length} mise${outdated.length > 1 ? "s" : ""} à jour disponible${outdated.length > 1 ? "s" : ""}
+            </div>
+            <div class="list-box" style="border-color:var(--amber-border)">
+              ${outdated.map(({ app }) => rowFromSaved(app)).join("")}
+            </div>
+          </div>
+        ` : ""}
+
+        <div>
+          <div class="section-head" style="margin-bottom:10px">
+            <h1 class="section-title">Enregistrées (${savedApps.length})</h1>
+          </div>
+          ${savedApps.length ? `
+            <div class="list-box">${savedApps.map(rowFromSaved).join("")}</div>
+          ` : `
+            <p class="muted" style="margin:0;font-size:13px">Enregistrez des applications depuis leur fiche pour les retrouver rapidement ici.</p>
+          `}
+        </div>
+
+        <div>
+          <div class="section-head" style="margin-bottom:10px">
+            <h2 class="section-title">Mes téléchargements (${dlList.length})</h2>
+            <a href="/compte" class="section-link">
+              ${user ? "Synchronisé" : pseudo ? esc(pseudo) : "Se connecter"}
+            </a>
+          </div>
+          ${dlList.length ? `
+            <div class="list-box">${dlList.map(rowFromDownload).join("")}</div>
+          ` : `
+            <div class="card-soft" style="text-align:center;padding:28px 16px">
+              <p class="muted" style="margin:0">Aucun téléchargement enregistré sur ce compte pour le moment.</p>
+            </div>
+          `}
+        </div>
+      `;
+
+      main.querySelectorAll("[data-open]").forEach(el => {
+        el.addEventListener("click", () => {
+          location.href = `/apps/${encodeURIComponent(el.getAttribute("data-open"))}`;
+        });
+      });
+
+      main.querySelectorAll("[data-update]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          const id = btn.getAttribute("data-update");
+          const target = apps.find(a => a.id === id);
+          if (!target) return;
+          addDownload(target);
+          renderTabbar("library", apps);
+          updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+          if (target.downloadUrl) {
+            window.open(target.downloadUrl, "_blank", "noopener,noreferrer");
+            showToast(`Téléchargement de ${target.name} v${target.version} lancé`);
+          } else {
+            location.href = `/apps/${encodeURIComponent(target.id)}`;
+          }
+          render();
+        });
+      });
+
+      main.querySelectorAll("[data-remove]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          removeDownload(btn.getAttribute("data-remove"));
+          renderTabbar("library", apps);
+          updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+          showToast("Application retirée de la liste");
+          render();
+        });
+      });
+    }
+
+    init();
   </script>
 </body>
 </html>
