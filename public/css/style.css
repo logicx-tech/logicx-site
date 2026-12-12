@@ -25,6 +25,7 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
+
 *::-webkit-scrollbar {
   display: none;
 }
@@ -95,6 +96,12 @@ button, input, textarea, select {
   flex-shrink: 0;
 }
 
+.brand-icon svg {
+  width: 36px;
+  height: 36px;
+  display: block;
+}
+
 .brand-wordmark {
   display: inline-flex;
   align-items: baseline;
@@ -159,8 +166,8 @@ button, input, textarea, select {
   height: 96px;
   position: relative;
   overflow: hidden;
-  -webkit-mask-image: url('/assets/brand/logo-contour-aurora.svg');
-  mask-image: url('/assets/brand/logo-contour-aurora.svg');
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 256 256'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M38.5 4L51 3.5L61 6.5L97.5 28L97 29.5L92 31.5L83.5 40L80.5 45L80.5 48L78.5 52L78.5 58L76.5 63L76.5 71L74.5 79L74.5 87L72.5 94L72.5 102L70.5 109L70.5 118L68.5 124L68.5 132L66.5 139L66.5 148L62.5 168L62.5 181L66 185.5L68 186.5L82 186.5L100 182.5L107 182.5L112 180.5L119 180.5L124 178.5L131 178.5L136 176.5L156 174.5L173 170.5L180 170.5L186 168.5L193 168.5L212 164.5L223.5 164L209 173.5L198 178.5L193 182.5L180 188.5L173 193.5L140 210.5L122 221.5L120 221.5L115 225.5L100 232.5L93 237.5L76 245.5L72 248.5L59 252.5L46 252.5L34 248.5L26 243.5L17.5 235L10.5 220L10.5 30L14.5 20L24 9.5L34 4.5Z M42 16.5L38 17.5L30 22.5L25.5 28L23.5 34L23.5 129L22.5 130L23.5 132L22.5 136L23.5 138L23.5 181L22.5 182L23.5 183L23.5 217L28.5 227L38 235.5L45 238.5L61 238.5L105 215.5L112 210.5L147 192.5L152 188.5L167 181.5L171.5 178L164 178.5L160 180.5L156 180.5L144 184.5L140 184.5L119 190.5L115 190.5L111 192.5L99 194.5L79 200.5L68 200.5L62 198.5L53.5 191L50.5 186L48.5 179L48.5 173L52.5 157L52.5 151L54.5 146L56.5 130L58.5 126L58.5 120L60.5 115L60.5 110L62.5 105L62.5 100L64.5 95L64.5 90L66.5 85L66.5 80L70.5 65L72.5 51L75.5 44L82.5 35L52 17.5Z M108.5 38L115 38.5L123 42.5L128 46.5L139 51.5L156 62.5L195 83.5L200 87.5L209 91.5L214 95.5L237 108.5L242.5 115L245.5 122L245.5 134L241.5 143L231 151.5L227 152.5L208 154.5L203 156.5L196 156.5L190 158.5L182 158.5L177 160.5L170 160.5L165 162.5L144 164.5L139 166.5L132 166.5L127 168.5L107 170.5L89 174.5L79 174.5L77 173.5L74.5 170L74.5 160L76.5 154L76.5 146L78.5 139L80.5 116L82.5 109L84.5 85L86.5 79L88.5 56L91.5 48L98 40.5L102 38.5Z M108 51.5L104 53.5L101.5 58L98.5 87L96.5 94L96.5 102L94.5 110L94.5 117L92.5 124L92.5 132L90.5 139L90.5 147L88.5 153L89 160.5L94 160.5L99 158.5L105 158.5L112 156.5L119 156.5L124 154.5L131 154.5L136 152.5L144 152.5L149 150.5L156 150.5L162 148.5L169 148.5L174 146.5L193 144.5L198 142.5L205 142.5L216 139.5L222 139.5L227 137.5L230.5 134L232.5 130L232.5 126L230.5 122L226 117.5L200 103.5L195 99.5L186 95.5L167 83.5L158 79.5L143 69.5L130 63.5L127 60.5L115 53.5Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 256 256'%3E%3Cpath fill='%23000' fill-rule='evenodd' d='M38.5 4L51 3.5L61 6.5L97.5 28L97 29.5L92 31.5L83.5 40L80.5 45L80.5 48L78.5 52L78.5 58L76.5 63L76.5 71L74.5 79L74.5 87L72.5 94L72.5 102L70.5 109L70.5 118L68.5 124L68.5 132L66.5 139L66.5 148L62.5 168L62.5 181L66 185.5L68 186.5L82 186.5L100 182.5L107 182.5L112 180.5L119 180.5L124 178.5L131 178.5L136 176.5L156 174.5L173 170.5L180 170.5L186 168.5L193 168.5L212 164.5L223.5 164L209 173.5L198 178.5L193 182.5L180 188.5L173 193.5L140 210.5L122 221.5L120 221.5L115 225.5L100 232.5L93 237.5L76 245.5L72 248.5L59 252.5L46 252.5L34 248.5L26 243.5L17.5 235L10.5 220L10.5 30L14.5 20L24 9.5L34 4.5Z M42 16.5L38 17.5L30 22.5L25.5 28L23.5 34L23.5 129L22.5 130L23.5 132L22.5 136L23.5 138L23.5 181L22.5 182L23.5 183L23.5 217L28.5 227L38 235.5L45 238.5L61 238.5L105 215.5L112 210.5L147 192.5L152 188.5L167 181.5L171.5 178L164 178.5L160 180.5L156 180.5L144 184.5L140 184.5L119 190.5L115 190.5L111 192.5L99 194.5L79 200.5L68 200.5L62 198.5L53.5 191L50.5 186L48.5 179L48.5 173L52.5 157L52.5 151L54.5 146L56.5 130L58.5 126L58.5 120L60.5 115L60.5 110L62.5 105L62.5 100L64.5 95L64.5 90L66.5 85L66.5 80L70.5 65L72.5 51L75.5 44L82.5 35L52 17.5Z M108.5 38L115 38.5L123 42.5L128 46.5L139 51.5L156 62.5L195 83.5L200 87.5L209 91.5L214 95.5L237 108.5L242.5 115L245.5 122L245.5 134L241.5 143L231 151.5L227 152.5L208 154.5L203 156.5L196 156.5L190 158.5L182 158.5L177 160.5L170 160.5L165 162.5L144 164.5L139 166.5L132 166.5L127 168.5L107 170.5L89 174.5L79 174.5L77 173.5L74.5 170L74.5 160L76.5 154L76.5 146L78.5 139L80.5 116L82.5 109L84.5 85L86.5 79L88.5 56L91.5 48L98 40.5L102 38.5Z M108 51.5L104 53.5L101.5 58L98.5 87L96.5 94L96.5 102L94.5 110L94.5 117L92.5 124L92.5 132L90.5 139L90.5 147L88.5 153L89 160.5L94 160.5L99 158.5L105 158.5L112 156.5L119 156.5L124 154.5L131 154.5L136 152.5L144 152.5L149 150.5L156 150.5L162 148.5L169 148.5L174 146.5L193 144.5L198 142.5L205 142.5L216 139.5L222 139.5L227 137.5L230.5 134L232.5 130L232.5 126L230.5 122L226 117.5L200 103.5L195 99.5L186 95.5L167 83.5L158 79.5L143 69.5L130 63.5L127 60.5L115 53.5Z'/%3E%3C/svg%3E");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
@@ -172,7 +179,7 @@ button, input, textarea, select {
 .contour-loader-flow {
   position: absolute;
   inset: -32px;
-  background: conic-gradient(from 0deg, rgba(16,185,129,0.82) 0deg, rgba(34,211,238,0.82) 72deg, rgba(99,102,241,0.78) 144deg, rgba(249,115,22,0.86) 216deg, rgba(244,63,94,0.75) 288deg, rgba(16,185,129,0.82) 360deg);
+  background: conic-gradient(from 0deg, rgba(16,185,129,0.85) 0deg, rgba(34,211,238,0.85) 72deg, rgba(59,130,246,0.85) 144deg, rgba(249,115,22,0.88) 216deg, rgba(244,63,94,0.8) 288deg, rgba(16,185,129,0.85) 360deg);
   animation: logicxSpin 2.2s linear infinite;
 }
 
@@ -204,6 +211,7 @@ button, input, textarea, select {
   align-items: center;
   justify-content: center;
   position: relative;
+  z-index: 2;
   cursor: pointer;
   transition: background 0.15s ease;
   flex-shrink: 0;
@@ -256,7 +264,7 @@ button, input, textarea, select {
   width: 100%;
 }
 
-/* Search Box (Catalog views only) */
+/* Search Box */
 .search-wrap {
   display: flex;
   align-items: center;
@@ -330,7 +338,7 @@ button, input, textarea, select {
   color: #0369A1;
 }
 
-/* Cards & Surfaces */
+/* Cards & Surfaces (Uniform clean theme) */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -370,76 +378,7 @@ button, input, textarea, select {
   cursor: pointer;
 }
 
-/* Hero Card (Zero Violet - Slate + Cobalt) */
-.hero-card {
-  border-radius: 24px;
-  padding: 20px;
-  color: #fff;
-  background: #0F172A;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  cursor: pointer;
-  transition: transform 0.15s ease;
-}
-
-.hero-card:active {
-  transform: scale(0.99);
-}
-
-.hero-tag {
-  align-self: flex-start;
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgba(59, 130, 246, 0.24);
-  border: 1px solid rgba(96, 165, 250, 0.35);
-  color: #DBEAFE;
-}
-
-.hero-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 800;
-  line-height: 1.25;
-}
-
-.hero-desc {
-  margin: 0;
-  font-size: 13px;
-  color: #CBD5E1;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.hero-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 2px;
-}
-
-.hero-cta {
-  background: #fff;
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 800;
-  padding: 8px 18px;
-  border-radius: 999px;
-  border: none;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-/* Featured Horizontal Cards */
+/* Featured Horizontal Cards (Uniform surface) */
 .featured-rail {
   display: flex;
   gap: 12px;
@@ -451,7 +390,7 @@ button, input, textarea, select {
 .featured-card {
   min-width: 148px;
   max-width: 148px;
-  background: var(--surface-soft);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 14px;
@@ -459,14 +398,15 @@ button, input, textarea, select {
   flex-direction: column;
   gap: 8px;
   flex-shrink: 0;
+  cursor: pointer;
   transition: background 0.15s ease;
 }
 
 .featured-card:hover {
-  background: #F1F5F9;
+  background: var(--surface-soft);
 }
 
-/* Simplified Trending / App List tinted by each app's accentColor */
+/* App List (Uniform clean surface) */
 .list-box {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -479,8 +419,9 @@ button, input, textarea, select {
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
+  background: var(--surface);
   border-bottom: 1px solid #F1F5F9;
-  transition: filter 0.15s ease;
+  transition: background 0.15s ease;
 }
 
 .app-row:last-child {
@@ -488,7 +429,7 @@ button, input, textarea, select {
 }
 
 .app-row:hover {
-  filter: brightness(0.985);
+  background: var(--surface-soft);
 }
 
 .app-rank {
@@ -496,6 +437,7 @@ button, input, textarea, select {
   text-align: center;
   font-size: 12px;
   font-weight: 800;
+  color: #0284C7;
   flex-shrink: 0;
 }
 
@@ -571,14 +513,14 @@ button, input, textarea, select {
   flex-shrink: 0;
 }
 
-/* Action Buttons */
+/* Action Buttons (Single uniform pill style everywhere) */
 .btn-dl-mini {
   height: 34px;
   padding: 0 13px;
   border-radius: 999px;
   border: 1px solid #93C5FD;
-  background: #E8F1FF;
-  color: #3B82F6;
+  background: #EFF6FF;
+  color: #2563EB;
   font-size: 12px;
   font-weight: 600;
   display: inline-flex;
@@ -609,7 +551,7 @@ button, input, textarea, select {
 
 .btn {
   min-height: 46px;
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--primary);
   color: #fff;
   font-weight: 700;
@@ -620,7 +562,7 @@ button, input, textarea, select {
   border: none;
   cursor: pointer;
   font-size: 14px;
-  padding: 0 16px;
+  padding: 0 18px;
   text-align: center;
   transition: opacity 0.15s ease;
 }
@@ -645,10 +587,43 @@ button, input, textarea, select {
   background: var(--surface-soft);
 }
 
+.btn-dl-primary {
+  min-height: 46px;
+  border-radius: 999px;
+  border: 1px solid #93C5FD;
+  background: #EFF6FF;
+  color: #2563EB;
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  cursor: pointer;
+}
+
+.btn-dl-primary.is-done {
+  background: var(--emerald-bg);
+  border-color: var(--emerald-border);
+  color: var(--emerald);
+}
+
+.btn-dl-primary.is-update {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: #B45309;
+}
+
+.btn-dl-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn-icon {
   width: 46px;
   height: 46px;
-  border-radius: 14px;
+  border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-soft);
   color: var(--text-secondary);
@@ -755,7 +730,7 @@ button, input, textarea, select {
   font-weight: 600;
 }
 
-/* Adaptive Captures (Phone Portrait & PC Landscape auto-fit) */
+/* Adaptive Captures */
 .captures-rail {
   display: flex;
   align-items: flex-start;
@@ -965,7 +940,7 @@ button, input, textarea, select {
   transform: translateX(20px);
 }
 
-/* Bottom Navigation Bar (Always Visible) */
+/* Bottom Navigation Bar */
 .tabbar {
   position: fixed;
   bottom: 0;
@@ -1051,7 +1026,7 @@ button, input, textarea, select {
   z-index: 60;
 }
 
-/* Dedicated About Overlay / Subview inside shell */
+/* About Overlay */
 .about-overlay {
   position: fixed;
   top: 62px;
@@ -1191,7 +1166,7 @@ button, input, textarea, select {
   color: #334155;
 }
 
-/* Play Store-style Swipeable App Spotlight Carousel */
+/* Spotlight Carousel (Uniform clean surface) */
 .spotlight-rail {
   display: flex;
   gap: 14px;
@@ -1225,8 +1200,9 @@ button, input, textarea, select {
   justify-content: space-between;
   position: relative;
   overflow: hidden;
+  background: #F0F9FF;
   color: var(--text);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  border-bottom: 1px solid #E0F2FE;
 }
 
 .spotlight-banner-chip {
@@ -1237,6 +1213,8 @@ button, input, textarea, select {
   font-weight: 700;
   padding: 3px 10px;
   border-radius: 999px;
+  background: #E0F2FE;
+  color: #0284C7;
 }
 
 .spotlight-banner-title {
