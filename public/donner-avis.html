@@ -3,101 +3,250 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Donner un avis</title>
+  <title>LogicX Store – Donner un avis</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="compte">
+<body>
   <main class="page" id="main"><p class="muted">Chargement…</p></main>
-
   <script type="module">
     import { auth, db } from "/js/config.js";
-    import { renderTopbar, renderTabbar, esc } from "/js/nav.js";
-    import { collection, addDoc, getDocs, query, where, limit, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import {
+      REVIEW_HIGHLIGHT_OPTIONS,
+      addLocalReview,
+      esc,
+      formatReviewShareText,
+      getPseudo,
+      normalizeApp,
+      renderTabbar,
+      renderTopbar,
+      shareContent,
+      showToast,
+      tileHtml,
+      withLoading
+    } from "/js/nav.js";
+    import {
+      addDoc,
+      collection,
+      doc,
+      getDoc,
+      getDocs,
+      limit,
+      query,
+      serverTimestamp,
+      where
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     renderTopbar();
-    renderTabbar("compte");
+    renderTabbar("explore");
 
     const main = document.getElementById("main");
     const slug = new URLSearchParams(location.search).get("app") || "";
+    const RATING_LABELS = {
+      1: "1/5 · Décevant",
+      2: "2/5 · Moyen",
+      3: "3/5 · Bien",
+      4: "4/5 · Très bien",
+      5: "5/5 · Excellent"
+    };
 
-    const appSnap = await getDocs(query(collection(db, "apps"), where("slug", "==", slug), limit(1)));
-    if (appSnap.empty) {
-      main.innerHTML = `<h1 style="margin:0;font-size:22px">Application introuvable</h1>`;
+    async function findAppById(id) {
+      let snap = await getDocs(query(collection(db, "apps"), where("package", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      snap = await getDocs(query(collection(db, "apps"), where("slug", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      const direct = await getDoc(doc(db, "apps", id));
+      if (direct.exists()) return normalizeApp(direct.data(), direct.id);
+      return null;
+    }
+
+    const appObj = slug ? await withLoading(() => findAppById(slug), false) : null;
+    if (!appObj) {
+      main.innerHTML = `<div class="card"><h1 style="margin:0 0 8px;font-size:18px">Application introuvable</h1><a href="/" class="pill">Retour à l'accueil</a></div>`;
     } else {
-      const a = appSnap.docs[0].data();
-      document.title = `Donner un avis – ${a.name}`;
+      document.title = `Donner un avis – ${appObj.name}`;
+      let rating = 5;
+      let highlights = [];
+      let name = getPseudo() || "";
+      let text = "";
+      let published = null;
 
-      let rating = 0;
+      onAuthStateChanged(auth, user => {
+        if (user && !name) name = getPseudo() || user.displayName || "";
+        renderForm(user);
+      });
 
       function renderForm(user) {
-        main.innerHTML = `
-          <nav class="muted" style="font-size:12px"><a href="/">Accueil</a> › <a href="/apps/${encodeURIComponent(slug)}">${esc(a.name)}</a> › Donner un avis</nav>
-
-          <section class="row">
-            <div class="tile" style="background:${esc(a.color || "#0369A1")}">${esc(a.initials)}</div>
-            <div><div style="font-size:16px;font-weight:700">${esc(a.name)}</div><div class="muted">Version ${esc(a.version)}</div></div>
-          </section>
-
-          <section style="display:flex;flex-direction:column;gap:10px">
-            <span class="label">Votre note</span>
-            <div class="stars" role="radiogroup" aria-label="Note sur 5">
-              ${[1, 2, 3, 4, 5].map(n => `
-                <button type="button" data-n="${n}" aria-label="${n} étoile${n > 1 ? "s" : ""}">
-                  <svg width="34" height="34" viewBox="0 0 24 24" fill="${n <= rating ? "#FFA726" : "#CBD5E1"}"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>
-                </button>`).join("")}
+        if (published) {
+          main.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+              <a href="/apps/${encodeURIComponent(appObj.id)}" class="btn-circle" aria-label="Retour à la fiche">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </a>
+              <span style="font-size:13px;font-weight:700;color:var(--muted)">Avis publié</span>
+              <span style="width:36px"></span>
             </div>
-          </section>
 
-          <section style="display:flex;flex-direction:column;gap:8px">
-            <label class="label" for="texte">Votre avis</label>
-            <textarea id="texte" class="field" rows="6" maxlength="1000" style="height:auto;padding:12px 14px;resize:none;line-height:1.5" placeholder="Qu'est-ce que l'application vous apporte ?"></textarea>
-          </section>
+            <div class="success-banner" style="padding:18px;border-radius:18px">
+              <div style="font-size:15px;font-weight:800">✓ Votre avis sur ${esc(appObj.name)} est publié !</div>
+              <p style="margin:0;font-size:13px;color:#065F46">Vous pouvez le partager directement avec vos proches ou copier le texte.</p>
+              <div style="display:flex;gap:10px">
+                <button type="button" id="share-btn" class="btn" style="flex:1;background:#059669;min-height:42px">Partager</button>
+                <button type="button" id="copy-btn" class="btn btn-ghost" style="flex:1;min-height:42px;border-color:var(--emerald-border);color:#065F46">Copier le texte</button>
+              </div>
+            </div>
 
-          <p id="msg" class="muted" style="margin:0"></p>
-          <button class="btn" id="publier">Publier l'avis</button>
+            <a href="/apps/${encodeURIComponent(appObj.id)}/avis" class="btn btn-ghost">Voir tous les avis</a>
+          `;
+
+          document.getElementById("share-btn")?.addEventListener("click", async () => {
+            const res = await shareContent({
+              title: `Mon avis sur ${appObj.name}`,
+              text: formatReviewShareText(appObj.name, published),
+              url: `${location.origin}/apps/${encodeURIComponent(appObj.id)}`
+            });
+            showToast(res === "shared" ? "Avis partagé" : "Avis copié dans le presse-papiers");
+          });
+
+          document.getElementById("copy-btn")?.addEventListener("click", async () => {
+            if (!navigator.clipboard) return;
+            await navigator.clipboard.writeText(formatReviewShareText(appObj.name, published));
+            showToast("Texte de l'avis copié");
+          });
+          return;
+        }
+
+        main.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <a href="/apps/${encodeURIComponent(appObj.id)}" class="btn-circle" aria-label="Retour à la fiche">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </a>
+            <span style="font-size:13px;font-weight:700;color:var(--muted)">Donner un avis</span>
+            <span style="width:36px"></span>
+          </div>
+
+          <div class="card" style="display:flex;align-items:center;gap:12px">
+            ${tileHtml(appObj)}
+            <div style="min-width:0">
+              <div style="font-size:16px;font-weight:800">${esc(appObj.name)}</div>
+              <div class="muted">${esc(appObj.platformLabel)} · v${esc(appObj.version)}</div>
+            </div>
+          </div>
+
+          <form id="compose-form" class="card" style="display:flex;flex-direction:column;gap:16px">
+            <div style="text-align:center">
+              <span class="muted" style="font-size:12px;display:block;margin-bottom:6px">Touchez une étoile pour noter</span>
+              <div class="stars" role="radiogroup" aria-label="Note sur 5">
+                ${[1, 2, 3, 4, 5].map(n => `
+                  <button type="button" data-star="${n}" aria-label="${n} étoile${n > 1 ? "s" : ""}">
+                    <svg width="32" height="32" viewBox="0 0 24 24" fill="${n <= rating ? "#F59E0B" : "none"}" stroke="${n <= rating ? "#F59E0B" : "#CBD5E1"}" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  </button>
+                `).join("")}
+              </div>
+              <div style="font-size:12px;font-weight:700;margin-top:4px">${RATING_LABELS[rating]}</div>
+            </div>
+
+            <div>
+              <span style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:6px">Points forts (facultatif)</span>
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                ${REVIEW_HIGHLIGHT_OPTIONS.map(tag => `
+                  <button type="button" class="tag-chip${highlights.includes(tag) ? " active" : ""}" data-tag="${esc(tag)}">${esc(tag)}</button>
+                `).join("")}
+              </div>
+            </div>
+
+            <div>
+              <label for="rev-name" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:4px">Votre nom ou pseudo</label>
+              <input id="rev-name" class="field" type="text" maxlength="40" value="${esc(name)}" placeholder="Ex: Amadou K.">
+            </div>
+
+            <div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+                <label for="rev-text" style="font-size:12px;font-weight:700;color:var(--text-secondary)">Votre commentaire</label>
+                <span id="rev-counter" style="font-size:11px;color:var(--subtle)" class="tabular-nums">${text.length} / 500</span>
+              </div>
+              <textarea id="rev-text" class="field" rows="4" maxlength="500" style="resize:vertical;line-height:1.5" placeholder="Qu'est-ce que l'application vous apporte ?">${esc(text)}</textarea>
+            </div>
+
+            ${!user ? `
+              <div class="card-soft" style="padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px">
+                <span style="font-size:12px;color:var(--muted)">Connectez-vous avec Google pour publier publiquement.</span>
+                <button type="button" id="google-login" class="btn btn-ghost" style="min-height:36px;padding:0 12px;font-size:12px">Google</button>
+              </div>
+            ` : ""}
+
+            <button type="submit" class="btn" style="width:100%">Publier mon avis</button>
+          </form>
         `;
 
-        main.querySelectorAll("[data-n]").forEach(b => b.addEventListener("click", () => {
-          rating = Number(b.dataset.n);
+        main.querySelectorAll("[data-star]").forEach(b => b.addEventListener("click", () => {
+          rating = Number(b.getAttribute("data-star")) || 5;
           renderForm(user);
         }));
 
-        document.getElementById("publier").addEventListener("click", async () => {
-          const text = document.getElementById("texte").value.trim();
-          const msg = document.getElementById("msg");
-          if (rating < 1) { msg.textContent = "Choisissez une note."; return; }
-          if (!text) { msg.textContent = "Écrivez votre avis."; return; }
+        main.querySelectorAll("[data-tag]").forEach(b => b.addEventListener("click", () => {
+          const t = b.getAttribute("data-tag");
+          if (!t) return;
+          highlights = highlights.includes(t) ? highlights.filter(x => x !== t) : [...highlights, t];
+          renderForm(user);
+        }));
+
+        document.getElementById("rev-name")?.addEventListener("input", e => { name = e.target.value; });
+        document.getElementById("rev-text")?.addEventListener("input", e => {
+          text = e.target.value;
+          const c = document.getElementById("rev-counter");
+          if (c) c.textContent = `${text.length} / 500`;
+        });
+
+        document.getElementById("google-login")?.addEventListener("click", async () => {
           try {
-            await addDoc(collection(db, "reviews"), {
-              appSlug: slug,
-              uid: user.uid,
-              name: user.displayName || "Utilisateur",
-              rating,
-              text,
-              createdAt: serverTimestamp()
-            });
-            location.href = `/apps/${encodeURIComponent(slug)}/avis`;
-          } catch (e) {
-            msg.textContent = "Publication impossible pour le moment. Réessayez.";
+            await withLoading(() => signInWithPopup(auth, new GoogleAuthProvider()), true);
+            showToast("Connecté avec Google");
+          } catch {
+            showToast("Connexion Google annulée ou bloquée");
           }
         });
-      }
 
-      function renderSignedOut() {
-        main.innerHTML = `
-          <h1 style="margin:0;font-size:20px;font-weight:800">Connectez-vous pour publier</h1>
-          <p class="muted" style="margin:0">Votre avis est lié à votre compte Google. La lecture des avis reste libre.</p>
-          <button class="btn btn-ghost" id="login">Continuer avec Google</button>
-          <p class="muted" id="err" style="margin:0"></p>`;
-        document.getElementById("login").addEventListener("click", async () => {
-          try { await signInWithPopup(auth, new GoogleAuthProvider()); }
-          catch (e) { document.getElementById("err").textContent = "La connexion a échoué. Réessayez."; }
+        document.getElementById("compose-form")?.addEventListener("submit", async e => {
+          e.preventDefault();
+          const author = name.trim() || user?.displayName || "Utilisateur LogicX";
+          const body = text.trim();
+          const item = {
+            id: `rev-${Date.now()}`,
+            name: author,
+            rating,
+            text: body,
+            highlights,
+            date: new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" }),
+            createdAt: Date.now()
+          };
+
+          if (user) {
+            try {
+              await withLoading(() => addDoc(collection(db, "reviews"), {
+                appSlug: appObj.id,
+                uid: user.uid,
+                name: author,
+                rating: Math.round(rating),
+                text: body,
+                highlights,
+                createdAt: serverTimestamp()
+              }), true);
+            } catch {
+              addLocalReview(appObj.id, item);
+            }
+          } else {
+            addLocalReview(appObj.id, item);
+          }
+
+          published = item;
+          showToast("Votre avis a été publié");
+          renderForm(user);
         });
       }
 
-      onAuthStateChanged(auth, user => user ? renderForm(user) : renderSignedOut());
+      renderForm(auth.currentUser);
     }
   </script>
 </body>
-  </html>
+</html>
