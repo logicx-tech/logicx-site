@@ -57,9 +57,8 @@ export const esc = s =>
     "'": "&#39;"
   }[c]));
 
-export function getLogoSvg(variant = "filled", size = 36) {
-  const src = variant === "outline" ? "/assets/brand/logo-contour-aurora.png" : "/assets/brand/logo-plein.png";
-  return `<img src="${src}" alt="" width="${size}" height="${size}" draggable="false" style="width:${size}px;height:${size}px;object-fit:contain;display:block;flex-shrink:0">`;
+export function getLogoSvg(variant = "outline", size = 36) {
+  return `<img src="/assets/brand/logo-contour-aurora.svg" alt="" width="${size}" height="${size}" draggable="false" style="width:${size}px;height:${size}px;object-fit:contain;display:block;flex-shrink:0">`;
 }
 
 export function wordmarkHtml(mode = "header") {
@@ -227,6 +226,7 @@ export function normalizeApp(raw, docId = "") {
   const shortDesc = String(
     a.courteDescription || a.shortDescription || a.tagline || a.resume || deriveShortDesc(description, category)
   ).trim();
+
   const lienWeb = validDownloadUrl(a.lienWeb || a.webUrl);
   const lienPc = validDownloadUrl(a.lienPc || a.pcUrl);
   const lienApk = validDownloadUrl(a.lienApk || a.apkUrl);
@@ -612,7 +612,6 @@ export async function syncGoogleProfile(user, apps = []) {
       },
       { merge: true }
     );
-
     return { ...data, savedAppIds: mergedSaved };
   } catch {
     return null;
@@ -725,6 +724,7 @@ export function updateProfileButton(user, updateCount = 0) {
     updateCount > 0 && getNotifyUpdates()
       ? `<span class="profile-badge">${updateCount}</span>`
       : "";
+
   if (user) {
     btn.classList.add("is-google");
     if (user.photoURL) {
@@ -744,10 +744,11 @@ export function renderTopbar(rightExtraHtml = "") {
   if (!document.querySelector('link[rel="icon"]')) {
     const icon = document.createElement("link");
     icon.rel = "icon";
-    icon.type = "image/png";
-    icon.href = "/assets/brand/logo-contour-aurora.png";
+    icon.type = "image/svg+xml";
+    icon.href = "/assets/brand/logo-contour-aurora.svg";
     document.head.appendChild(icon);
   }
+
   const frame = ensureShell();
   let header = document.querySelector(".topbar");
   if (!header) {
@@ -755,6 +756,7 @@ export function renderTopbar(rightExtraHtml = "") {
     header.className = "topbar";
     frame.prepend(header);
   }
+
   header.innerHTML = `
     <a class="brand" href="/">
       <span id="logicx-brand-icon" class="brand-icon">${getLogoSvg("outline", 36)}</span>
@@ -767,6 +769,7 @@ export function renderTopbar(rightExtraHtml = "") {
       </a>
     </div>
   `;
+
   onAuthStateChanged(auth, user => {
     updateProfileButton(user);
   });
@@ -781,6 +784,7 @@ export function renderTabbar(activeId, appsList = []) {
     nav.setAttribute("aria-label", "Navigation principale");
     frame.appendChild(nav);
   }
+
   const dl = getDownloads();
   const saved = getSavedAppIds();
   const outdated = appsList.length ? getOutdatedDownloads(appsList) : [];
