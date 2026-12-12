@@ -3,517 +3,705 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Application</title>
-  <meta name="description" content="Application LogicX à télécharger.">
+  <title>LogicX Store – Application</title>
+  <meta name="description" content="Application officielle LogicX à télécharger.">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-
-<body data-section="accueil">
-  <main class="page" id="app">
-    <p class="muted">Chargement…</p>
-  </main>
-
-  <!-- Modale pour agrandir les captures d'écran -->
-  <div id="imgModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:1000;align-items:center;justify-content:center;padding:16px;">
-    <div style="position:relative;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center;">
-      <button onclick="closeModal()" style="position:absolute;top:-40px;right:0;background:transparent;border:none;color:#fff;font-size:28px;cursor:pointer;padding:4px 12px;">&times;</button>
-      <img id="modalImg" src="" alt="Capture agrandie" style="max-width:100%;max-height:85vh;object-fit:contain;border-radius:12px;">
+<body>
+  <main class="page" id="app"><p class="muted">Chargement de la fiche…</p></main>
+  <div id="imgModal" class="img-modal" aria-hidden="true">
+    <div style="position:relative;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center">
+      <button type="button" id="closeModalBtn" aria-label="Fermer" style="position:absolute;top:-44px;right:0;background:transparent;border:none;color:#fff;font-size:30px;cursor:pointer;padding:4px 12px">&times;</button>
+      <img id="modalImg" src="" alt="Capture agrandie" style="max-width:100%;max-height:84vh;object-fit:contain;border-radius:14px">
     </div>
   </div>
-
   <script type="module">
-    import { db } from "/js/config.js";
-
+    import { auth, db } from "/js/config.js";
     import {
-      renderTopbar,
+      GLOBE_ICON_SVG,
+      MONITOR_ICON_SVG,
+      PHONE_ICON_SVG,
+      REVIEW_HIGHLIGHT_OPTIONS,
+      addDownload,
+      addLocalReview,
+      compareSemver,
+      esc,
+      formatReviewShareText,
+      getDownloadsMap,
+      getHelpfulVotes,
+      getLocalReviews,
+      getOutdatedDownloads,
+      getPseudo,
+      getSavedAppIds,
+      normalizeApp,
+      renderStarsInline,
       renderTabbar,
-      esc
+      renderTopbar,
+      shareContent,
+      showToast,
+      syncGoogleProfile,
+      tileHtml,
+      toggleHelpfulVote,
+      toggleSavedApp,
+      updateProfileButton,
+      withLoading
     } from "/js/nav.js";
-
     import {
+      addDoc,
       collection,
+      doc,
+      getDoc,
       getDocs,
+      limit,
       query,
-      where,
-      limit
+      serverTimestamp,
+      where
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-    // Initialisation de l'interface
-    renderTopbar(`
-      <a href="/" style="font-size:13px;font-weight:600;color:#0369A1">
-        Toutes les applications
-      </a>
-    `);
-
-    renderTabbar("accueil");
+    renderTopbar();
+    renderTabbar("explore");
 
     const main = document.getElementById("app");
+    const modal = document.getElementById("imgModal");
+    const modalImg = document.getElementById("modalImg");
+    const closeModalBtn = document.getElementById("closeModalBtn");
 
-    const appId = decodeURIComponent(
-      location.pathname.split("/").filter(Boolean)[1] || ""
-    );
+    function closeModal() {
+      modal.classList.remove("open");
+      modal.setAttribute("aria-hidden", "true");
+      modalImg.src = "";
+    }
+    closeModalBtn.addEventListener("click", closeModal);
+    modal.addEventListener("click", e => {
+      if (e.target === modal) closeModal();
+    });
 
-    const DOWNLOAD_PATH = "M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z";
+    const appId = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
+    const RATING_LABELS = {
+      1: "1/5 · Décevant",
+      2: "2/5 · Moyen",
+      3: "3/5 · Bien",
+      4: "4/5 · Très bien",
+      5: "5/5 · Excellent"
+    };
 
-    const STAR_PATH = "M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.6 1-5.8-4.2-4.1 5.8-.8z";
+    let currentApp = null;
+    let allApps = [];
+    let cloudReviews = [];
+    let isComposing = new URLSearchParams(location.search).get("avis") === "1";
+    let aboutOpen = false;
+    let composerRating = 5;
+    let selectedHighlights = [];
+    let composerName = getPseudo() || "";
+    let composerText = "";
+    let filterMode = "all";
+    let sortMode = "recent";
+    let justPublished = null;
+    let copiedId = null;
+    let captureFilter = "all";
 
-    const mo = octets =>
-      (octets / 1048576).toFixed(1) + " Mo";
+    onAuthStateChanged(auth, async user => {
+      if (user) {
+        if (!composerName) composerName = getPseudo() || user.displayName || "";
+        await syncGoogleProfile(user, allApps);
+      }
+      const outdated = allApps.length ? getOutdatedDownloads(allApps) : [];
+      updateProfileButton(user, outdated.length);
+      if (currentApp) render();
+    });
 
-    // Gestion des erreurs
-    function afficherErreur(message) {
-      main.innerHTML = `
-        <div class="card">
-          <h2 style="margin:0 0 8px;font-size:18px">
-            Impossible de charger cette application
-          </h2>
-          <p class="muted" style="margin:0 0 16px">
-            ${esc(message)}
-          </p>
-          <a href="/" class="pill" style="align-self:flex-start">
-            Retour à l'accueil
-          </a>
-        </div>
-      `;
+    async function findAppById(id) {
+      let snap = await getDocs(query(collection(db, "apps"), where("package", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      snap = await getDocs(query(collection(db, "apps"), where("slug", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      const direct = await getDoc(doc(db, "apps", id));
+      if (direct.exists()) return normalizeApp(direct.data(), direct.id);
+      return null;
     }
 
-    // Vérification du lien de téléchargement
-    function lienAPKValide(url) {
-      if (typeof url !== "string" || !url.trim()) {
-        return false;
-      }
-
-      try {
-        const parsed = new URL(url.trim());
-
-        return (
-          parsed.protocol === "https:" &&
-          (
-            parsed.hostname === "github.com" ||
-            parsed.hostname === "release-assets.githubusercontent.com"
-          )
-        );
-      } catch {
-        return false;
-      }
-    }
-
-    // Chargement principal
-    async function chargerApplication() {
-
+    async function loadData() {
       if (!appId) {
-        afficherErreur("Identifiant de l'application manquant dans l'adresse.");
+        main.innerHTML = `<div class="card"><h1 style="margin:0 0 8px;font-size:18px">Application introuvable</h1><p class="muted" style="margin:0 0 14px">Identifiant manquant dans l'adresse.</p><a href="/" class="pill">Retour à l'accueil</a></div>`;
         return;
       }
-
-      console.log("Identifiant recherché :", appId);
-
+      await withLoading(async () => {
       try {
+        const [found, appsSnap] = await Promise.all([
+          findAppById(appId),
+          getDocs(collection(db, "apps")).catch(() => ({ docs: [] }))
+        ]);
 
-        // 1. Recherche de l'application
-        const snap = await getDocs(
-          query(
-            collection(db, "apps"),
-            where("package", "==", appId),
-            limit(1)
-          )
+        allApps = appsSnap.docs.map(d => normalizeApp(d.data(), d.id));
+        if (!found) {
+          main.innerHTML = `<div class="card"><h1 style="margin:0 0 8px;font-size:18px">Application introuvable</h1><p class="muted" style="margin:0 0 14px">Aucune application ne correspond à cet identifiant.</p><a href="/" class="pill">Retour à l'accueil</a></div>`;
+          return;
+        }
+
+        currentApp = found;
+        document.title = `${currentApp.name} – LogicX Store`;
+        renderTabbar("explore", allApps);
+        updateProfileButton(auth.currentUser, getOutdatedDownloads(allApps).length);
+
+        const slugKeys = Array.from(new Set([currentApp.id, appId, currentApp.docId].filter(Boolean)));
+        const reviewSnaps = await Promise.all(
+          slugKeys.map(k => getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))).catch(() => ({ docs: [] })))
+        );
+        const seenIds = new Set();
+        const merged = [];
+        for (const s of reviewSnaps) {
+          for (const d of s.docs) {
+            if (seenIds.has(d.id)) continue;
+            seenIds.add(d.id);
+            const r = d.data();
+            const ts = r.createdAt?.toMillis ? r.createdAt.toMillis() : Number(r.createdAtMs || 0);
+            merged.push({
+              id: d.id,
+              name: r.name || "Utilisateur LogicX",
+              rating: Number(r.rating) || 5,
+              text: String(r.text || ""),
+              highlights: Array.isArray(r.highlights) ? r.highlights : [],
+              reponse: r.reponse || "",
+              date: r.createdAt?.toDate
+                ? r.createdAt.toDate().toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })
+                : "Récemment",
+              createdAt: ts
+            });
+          }
+        }
+        cloudReviews = merged;
+        render();
+      } catch (err) {
+        console.error("Erreur fiche LogicX :", err);
+        main.innerHTML = `<div class="card"><h2 style="margin:0 0 8px;font-size:17px">Erreur de chargement</h2><p class="muted" style="margin:0 0 14px">Impossible de récupérer cette fiche pour le moment.</p><a href="/" class="pill">Retour</a></div>`;
+      }
+      }, false);
+    }
+
+    function getAllReviews() {
+      const local = getLocalReviews(currentApp.id);
+      return [...local, ...cloudReviews];
+    }
+
+    function computeStats(reviews) {
+      const count = reviews.length;
+      if (!count) {
+        return { avg: 0, count: 0, dist: [0, 0, 0, 0, 0] };
+      }
+      const sum = reviews.reduce((s, r) => s + r.rating, 0);
+      const dist = [5, 4, 3, 2, 1].map(n => {
+        const c = reviews.filter(r => Math.round(r.rating) === n).length;
+        return Math.round((c / count) * 100);
+      });
+      return { avg: sum / count, count, dist };
+    }
+
+    function render() {
+      const a = currentApp;
+      const dlRec = getDownloadsMap()[a.id] || null;
+      const hasUpdate = Boolean(dlRec && compareSemver(a.version, dlRec.version) > 0);
+      const isSaved = getSavedAppIds().includes(a.id);
+
+      const allReviews = getAllReviews();
+      const stats = computeStats(allReviews);
+      const helpfulMap = getHelpfulVotes();
+
+      const filteredReviews = allReviews
+        .filter(r => {
+          if (filterMode === "five" && r.rating < 5) return false;
+          if (filterMode === "withText" && !r.text) return false;
+          return true;
+        })
+        .sort((x, y) =>
+          sortMode === "highest"
+            ? y.rating - x.rating || y.createdAt - x.createdAt
+            : y.createdAt - x.createdAt
         );
 
-        console.log("Résultat Firestore :", snap.size);
+      const isWeb = a.deviceTarget === "web";
+      const dlBtnStyle = isWeb
+        ? "background:#E8F1FF;border:1px solid #93C5FD;color:#3B82F6;border-radius:999px"
+        : hasUpdate
+          ? "background:#FFFBEB;border:1px solid #FDE68A;color:#B45309;border-radius:999px"
+          : dlRec
+            ? "background:#ECFDF5;border:1px solid #A7F3D0;color:#059669;border-radius:999px"
+            : "background:#E8F1FF;border:1px solid #93C5FD;color:#3B82F6;border-radius:999px";
+      const dlBtnLabel = isWeb
+        ? (a.webUrl || a.downloadUrl ? "Ouvrir l'application web" : "Bientôt disponible")
+        : hasUpdate
+          ? `Mettre à jour (v${esc(a.version)})`
+          : dlRec
+            ? `Télécharger à nouveau (${esc(a.sizeLabel)})`
+            : a.downloadUrl
+              ? `Télécharger (${esc(a.sizeLabel)})`
+              : "Bientôt disponible";
 
-        if (snap.empty) {
-          main.innerHTML = `
-            <h1 style="margin:0;font-size:22px">
-              Application introuvable
-            </h1>
-            <p class="muted">
-              Aucune application ne correspond à cet identifiant.
-            </p>
-            <a class="pill" href="/" style="align-self:flex-start">
-              Retour à l'accueil
-            </a>
-          `;
-          return;
-        }
+      main.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <button type="button" id="back-btn" class="btn-circle" aria-label="Retour">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <span style="font-size:13px;font-weight:700;color:var(--muted)">Détails de l'application</span>
+          <button type="button" id="share-app-btn" class="btn-circle" aria-label="Partager l'application">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          </button>
+        </div>
 
-        const a = snap.docs[0].data();
-
-        console.log("Données de l'application :", a);
-
-        if (!a || typeof a !== "object") {
-          afficherErreur("Les données de cette application sont invalides.");
-          return;
-        }
-
-        document.title = `${a.nom || "Application"} – LogicX`;
-
-        // 2. Récupération des avis
-        let ratings = [];
-
-        try {
-          const reviewsSnap = await getDocs(
-            query(
-              collection(db, "reviews"),
-              where("appSlug", "==", appId)
-            )
-          );
-
-          ratings = reviewsSnap.docs
-            .map(d => d.data().rating)
-            .filter(r =>
-              typeof r === "number" &&
-              Number.isFinite(r) &&
-              r >= 1 &&
-              r <= 5
-            );
-
-        } catch (error) {
-          console.error("Erreur de récupération des avis :", error);
-        }
-
-        const count = ratings.length;
-
-        const average = count
-          ? ratings.reduce((s, r) => s + r, 0) / count
-          : 0;
-
-        const dist = [5, 4, 3, 2, 1].map(n => {
-          const c = ratings.filter(r => Math.round(r) === n).length;
-          return count ? Math.round((c / count) * 100) : 0;
-        });
-
-        // 3. Informations générales
-        const pub = a.publishedAt?.toMillis
-          ? a.publishedAt.toMillis()
-          : (a.publishedAt ? new Date(a.publishedAt).getTime() : 0);
-
-        const miseAJourRecente =
-          pub && Date.now() - pub < 7 * 24 * 3600 * 1000;
-
-        const captures = Array.isArray(a.captures)
-          ? a.captures.filter(url => typeof url === "string" && url)
-          : [];
-
-        // 4. Priorité au lien GitHub permanent
-        const lienPermanent = typeof a.lienApk === "string"
-          ? a.lienApk.trim()
-          : "";
-
-        const ancienLien = typeof a.apkUrl === "string"
-          ? a.apkUrl.trim()
-          : "";
-
-        const apkLink = lienAPKValide(lienPermanent)
-          ? lienPermanent
-          : lienAPKValide(ancienLien)
-            ? ancienLien
-            : "";
-
-        console.log("Lien permanent Firestore :", lienPermanent);
-        console.log("Ancien lien Firestore :", ancienLien);
-        console.log("Lien APK retenu :", apkLink);
-
-        const tailleMo = a.tailleOctets
-          ? mo(a.tailleOctets)
-          : "--";
-
-        // 5. Construction de l'interface
-        main.innerHTML = `
-
-          <nav style="font-size:12px;color:#94a3b8">
-            <a href="/">Accueil</a> ›
-            <span style="color:#475569;font-weight:500">
-              ${esc(a.nom || appId)}
-            </span>
-          </nav>
-
-          <section style="display:flex;align-items:center;gap:16px">
-
-            <div style="width:80px;height:80px;border-radius:18px;overflow:hidden;flex-shrink:0;${a.logo ? "" : "background:#f59e0b;color:#FFFFFF;font-size:24px;font-weight:800;display:flex;align-items:center;justify-content:center;"}">
-
-              ${a.logo
-                ? `<img src="data:image/png;base64,${a.logo}" alt="" style="width:100%;height:100%;display:block;object-fit:cover">`
-                : esc(a.nom ? a.nom.substring(0, 2).toUpperCase() : "AP")
-              }
-
+        <section style="display:flex;align-items:center;gap:16px">
+          ${tileHtml(a, "tile-xl")}
+          <div style="flex:1;min-width:0">
+            <h1 style="margin:0 0 3px;font-size:21px;font-weight:800;line-height:1.2;color:var(--text)">${esc(a.name)}</h1>
+            <div style="font-size:13px;font-weight:700;color:${esc(a.accentColor)};margin-bottom:4px">${esc(a.dev)}</div>
+            <div style="font-size:11.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+              <span>${esc(a.category)}</span>
+              <span aria-hidden="true">·</span>
+              <span class="tabular-nums">v${esc(a.version)}</span>
+              <span aria-hidden="true">·</span>
+              <span>${esc(a.platformLabel)}</span>
             </div>
+          </div>
+        </section>
 
-            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+        <section class="metrics-strip">
+          <div class="metrics-cell">
+            <div style="font-size:15px;font-weight:800;color:var(--text)" class="tabular-nums">${stats.count ? `${stats.avg.toFixed(1)} ★` : "-- ★"}</div>
+            <div style="font-size:11px;color:var(--subtle)" class="tabular-nums">${stats.count} avis</div>
+          </div>
+          <div class="metrics-cell">
+            <div style="font-size:15px;font-weight:800;color:var(--text)" class="tabular-nums">${esc(a.sizeLabel)}</div>
+            <div style="font-size:11px;color:var(--subtle)">Taille</div>
+          </div>
+          <div class="metrics-cell">
+            <div style="font-size:14px;font-weight:800;color:var(--text)" class="tabular-nums">${esc(a.compatLabel)}</div>
+            <div style="font-size:11px;color:var(--subtle)">Compatibilité</div>
+          </div>
+        </section>
 
-              <h1 style="margin:0;font-size:18px;font-weight:700;line-height:1.2">
-                ${esc(a.nom || appId)}
-              </h1>
+        <section style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;align-items:center;gap:10px">
+            <button type="button" id="main-dl-btn" class="btn" style="flex:1;${dlBtnStyle}" ${!a.downloadUrl ? "disabled" : ""}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>${dlBtnLabel}</span>
+            </button>
+            <button type="button" id="save-btn" class="btn-icon${isSaved ? " is-saved" : ""}" aria-label="Enregistrer dans la bibliothèque" title="Enregistrer">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="${isSaved ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+            </button>
+          </div>
 
-              <span style="font-size:12px;color:#64748b">
-                Version ${esc(a.version || "1.0")} · Android
-              </span>
-
-              ${miseAJourRecente ? `
-                <span style="align-self:flex-start;margin-top:6px;padding:3px 10px;border-radius:999px;background:#FFF7ED;border:1px solid #FFD8A8;color:#E65100;font-size:11px;font-weight:600">
-                  Mise à jour disponible
-                </span>
-              ` : ""}
-
-            </div>
-
-            <div style="flex-shrink:0">
-
-              ${apkLink ? `
-                <a
-                  id="dl"
-                  href="${esc(apkLink)}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Télécharger l'APK"
-                  style="text-decoration:none;background:#0284c7;color:#fff;border:none;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;gap:6px;">
-
-                  <svg aria-hidden="true" width="18" height="18" viewBox="0 -960 960 960" fill="currentColor">
-                    <path d="${DOWNLOAD_PATH}"/>
-                  </svg>
-
-                  Installer
-
-                </a>
-              ` : `
-                <span style="font-size:13px;font-weight:600;color:#64748b;background:#f1f5f9;padding:6px 12px;border-radius:999px;">
-                  Bientôt
-                </span>
-              `}
-
-            </div>
-
-          </section>
-
-          <section style="border-top:1px solid #f1f5f9;border-bottom:1px solid #f1f5f9;padding:4px 0">
-
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center">
-
-              <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px;border-right:1px solid #f1f5f9">
-
-                <div style="display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;color:#334155">
-                  <span>${count ? average.toFixed(1) : "--"}</span>
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.5" stroke-linejoin="round">
-                    <path d="${STAR_PATH}"/>
-                  </svg>
-                </div>
-
-                <span style="font-size:12px;color:#475569;margin-top:4px">
-                  ${count} avis
-                </span>
-
-              </div>
-
-              <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px;border-right:1px solid #f1f5f9">
-
-                <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M8 8.5a4 4 0 0 1 8 0"></path>
-                  <path d="M9.5 5.5L8.5 3.5M14.5 5.5l1-2"></path>
-                  <path d="M8 8.5h8v7a1.5 1.5 0 0 1-1.5 1.5h-5A1.5 1.5 0 0 1 8 15.5z"></path>
-                  <path d="M5 11v4M19 11v4"></path>
-                  <path d="M10 17.5V20M14 17.5V20"></path>
-                </svg>
-
-                <span style="font-size:12px;font-weight:600;color:#334155;margin-top:4px">
-                  ${esc(a.androidMin || "5.0")}+
-                </span>
-
-              </div>
-
-              ${apkLink ? `
-                <a
-                  id="dl2"
-                  href="${esc(apkLink)}"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style="text-decoration:none;color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px;cursor:pointer;">
-
-                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path>
-                  </svg>
-
-                  <span style="font-size:12px;font-weight:600;color:#1e293b;margin-top:4px">
-                    ${esc(tailleMo)} Mo
-                  </span>
-
-                </a>
-              ` : `
-                <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 4px">
-                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"></path>
-                  </svg>
-                  <span style="font-size:12px;font-weight:600;color:#1e293b;margin-top:4px">
-                    ${esc(tailleMo)} Mo
-                  </span>
-                </div>
-              `}
-
-            </div>
-
-          </section>
-
-          ${captures.length ? `
-            <div style="display:flex;flex-shrink:0;gap:12px;overflow-x:auto;margin:0 -16px;padding:4px 16px 8px;scroll-snap-type:x mandatory;">
-
-              ${captures.map(url => {
-
-                const src =
-                  url.startsWith("http") || url.startsWith("data:")
-                    ? url
-                    : `data:image/png;base64,${url}`;
-
-                return `
-                  <div class="capture-thumb" data-src="${esc(src)}" style="flex:0 0 150px;height:280px;border-radius:12px;border:1px solid #E2E8F0;overflow:hidden;background:#0f172a;cursor:pointer;scroll-snap-align:start;display:flex;align-items:center;justify-content:center;">
-
-                    <img src="${esc(src)}" alt="Capture d'écran" loading="lazy" style="width:100%;height:100%;object-fit:contain;">
-
-                  </div>
-                `;
-
-              }).join("")}
-
+          ${a.apkUrl && a.pcUrl ? `
+            <div style="display:flex;gap:8px">
+              <button type="button" class="btn btn-ghost" data-alt-dl="${esc(a.apkUrl)}" style="flex:1;min-height:38px;font-size:12px">Version Android (.apk)</button>
+              <button type="button" class="btn btn-ghost" data-alt-dl="${esc(a.pcUrl)}" style="flex:1;min-height:38px;font-size:12px">Version PC</button>
             </div>
           ` : ""}
 
-          <section style="display:flex;flex-direction:column;gap:8px">
+          <p style="margin:0;font-size:11px;color:var(--subtle);text-align:center">
+            ${isWeb
+              ? `Application web instantanée (v${esc(a.version)}) · Aucune installation requise.`
+              : hasUpdate
+                ? `Version enregistrée : v${esc(dlRec.version)} · Nouvelle v${esc(a.version)} disponible.`
+                : `Téléchargement direct du fichier officiel (v${esc(a.version)}) sur votre appareil.`}
+          </p>
+        </section>
 
-            <div style="display:flex;align-items:center;justify-content:space-between">
-              <h2 style="margin:0;font-size:16px;font-weight:700">
-                À propos de l'appli
-              </h2>
-              <span aria-hidden="true" style="color:#0284c7;font-weight:700;font-size:18px">›</span>
-            </div>
-
-            <p style="margin:0;font-size:14px;line-height:1.6;color:#475569">
-              ${esc(a.description || "")}
-            </p>
-
-          </section>
-
-          <section style="display:flex;flex-direction:column;gap:10px">
-
-            <h2 style="margin:0;font-size:16px;font-weight:700">
-              Informations complémentaires
-            </h2>
-
-            <div style="border:1px solid #E2E8F0;border-radius:12px;padding:0 14px;background:#FFFFFF">
-
-              <div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #f1f5f9;font-size:14px">
-                <span style="color:#94a3b8">Développeur</span>
-                <span style="font-weight:600;color:#334155">LogicX</span>
+        ${a.captures.length ? `
+          <section style="display:flex;flex-direction:column;gap:10px" id="captures-section">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <h2 class="section-title">Aperçu de l'interface</h2>
+              <div class="capture-filter-bar" id="capture-filter-bar" style="display:none">
+                <button type="button" class="capture-filter-btn${captureFilter === "all" ? " active" : ""}" data-cap-filter="all">Toutes</button>
+                <button type="button" class="capture-filter-btn${captureFilter === "desktop" ? " active" : ""}" data-cap-filter="desktop">${MONITOR_ICON_SVG}<span>Desktop</span></button>
+                <button type="button" class="capture-filter-btn${captureFilter === "phone" ? " active" : ""}" data-cap-filter="phone">${PHONE_ICON_SVG}<span>Téléphone</span></button>
               </div>
-
-              <div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:14px">
-                <span style="color:#94a3b8">Catégorie</span>
-                <span style="font-weight:600;color:#334155">
-                  ${esc(a.categorie || "Applications")}
-                </span>
-              </div>
-
             </div>
-
+            <div class="captures-rail">
+              ${a.captures.map((cap, idx) => {
+                const initDev = cap.device || (a.deviceTarget === "pc" ? "desktop" : "phone");
+                const isDesk = initDev === "desktop";
+                return `
+                  <div class="capture-thumb ${isDesk ? "is-desktop" : "is-phone"}" data-cap-idx="${idx}" data-device="${esc(initDev)}" data-src="${esc(cap.src)}" style="${captureFilter !== "all" && captureFilter !== initDev ? "display:none" : ""}">
+                    <div class="capture-frame-head">
+                      <span class="capture-head-decor">
+                        ${isDesk ? `<span class="capture-dots"><span></span><span></span><span></span></span>` : `<span class="capture-notch"></span>`}
+                      </span>
+                      <span class="capture-device-pill ${isDesk ? "is-desktop" : "is-phone"}">
+                        ${isDesk ? MONITOR_ICON_SVG : PHONE_ICON_SVG}
+                        <span>${isDesk ? "Desktop" : "Téléphone"}</span>
+                      </span>
+                    </div>
+                    <img class="capture-img" src="${esc(cap.src)}" alt="Capture d'écran ${esc(a.name)}" loading="lazy">
+                  </div>
+                `;
+              }).join("")}
+            </div>
           </section>
+        ` : ""}
 
-          <section style="display:flex;flex-direction:column;gap:12px">
+        <section class="about-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <h2 style="margin:0;font-size:16px;font-weight:800;color:var(--text)">À propos de cette application</h2>
+            <button type="button" id="open-about-btn" class="btn-circle" style="width:32px;height:32px;background:#fff" aria-label="Voir toute la description">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+          </div>
+          <p style="margin:0;font-size:14px;font-weight:700;color:var(--text)">${esc(a.shortDesc)}</p>
+          ${a.description ? `<p class="about-clamp">${esc(a.description)}</p>` : ""}
+        </section>
 
-            <div style="display:flex;align-items:center;justify-content:space-between">
-
-              <h2 style="margin:0;font-size:16px;font-weight:700">
-                Notes et avis
-              </h2>
-
-              <a href="/apps/${encodeURIComponent(appId)}/avis" style="font-size:12px;font-weight:600;color:#0284c7">
-                Tout voir
-              </a>
-
+        <section class="card" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <h2 style="margin:0;font-size:16px;font-weight:800">Avis et notes</h2>
+            <div style="display:flex;align-items:center;gap:8px">
+              <a href="/apps/${encodeURIComponent(a.id)}/avis" style="font-size:12px;font-weight:700;color:var(--primary)">Tout voir</a>
+              <button type="button" id="toggle-compose-btn" class="btn" style="min-height:36px;padding:0 12px;font-size:12px;border-radius:11px;${isComposing ? "background:#F1F5F9;color:var(--text-secondary)" : ""}">
+                ${isComposing ? "Annuler" : "Écrire un avis"}
+              </button>
             </div>
+          </div>
 
-            <div style="display:flex;align-items:center;gap:16px;background:#f8fafc;padding:12px;border-radius:12px;border:1px solid #f1f5f9">
-
-              <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;padding-right:16px;border-right:1px solid #E2E8F0;flex-shrink:0">
-
-                <span style="font-size:30px;font-weight:800;color:#1e293b">
-                  ${count ? average.toFixed(1) : "--"}
-                </span>
-
-                <div aria-hidden="true" style="font-size:12px;letter-spacing:1px;margin:2px 0">
-                  ${[1, 2, 3, 4, 5].map(i => `
-                    <span style="color:${count && i <= Math.round(average) ? "#0284c7" : "#cbd5e1"}">★</span>
+          ${isComposing ? `
+            <form id="review-form" class="card-soft" style="display:flex;flex-direction:column;gap:14px">
+              <div style="text-align:center">
+                <span class="muted" style="font-size:12px;display:block;margin-bottom:6px">Touchez une étoile pour noter</span>
+                <div class="stars" role="radiogroup" aria-label="Note sur 5">
+                  ${[1, 2, 3, 4, 5].map(n => `
+                    <button type="button" data-star="${n}" aria-label="${n} étoile${n > 1 ? "s" : ""}">
+                      <svg width="30" height="30" viewBox="0 0 24 24" fill="${n <= composerRating ? "#F59E0B" : "none"}" stroke="${n <= composerRating ? "#F59E0B" : "#CBD5E1"}" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    </button>
                   `).join("")}
                 </div>
-
-                <span style="font-size:11px;color:#94a3b8">
-                  ${count} avis
-                </span>
-
+                <div style="font-size:12px;font-weight:700;color:var(--text);margin-top:4px">${RATING_LABELS[composerRating]}</div>
               </div>
 
-              <div style="flex:1;display:flex;flex-direction:column;gap:4px;font-size:12px">
+              <div>
+                <span style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:6px">Points forts (facultatif)</span>
+                <div style="display:flex;flex-wrap:wrap;gap:6px">
+                  ${REVIEW_HIGHLIGHT_OPTIONS.map(tag => `
+                    <button type="button" class="tag-chip${selectedHighlights.includes(tag) ? " active" : ""}" data-tag="${esc(tag)}">${esc(tag)}</button>
+                  `).join("")}
+                </div>
+              </div>
 
+              <div>
+                <label for="rev-name" style="display:block;font-size:12px;font-weight:700;color:var(--text-secondary);margin-bottom:4px">Votre nom ou pseudo (facultatif)</label>
+                <input id="rev-name" class="field" type="text" maxlength="40" value="${esc(composerName)}" placeholder="Ex: Amadou K.">
+              </div>
+
+              <div>
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px">
+                  <label for="rev-text" style="font-size:12px;font-weight:700;color:var(--text-secondary)">Votre commentaire</label>
+                  <span id="rev-counter" style="font-size:11px;color:var(--subtle)" class="tabular-nums">${composerText.length} / 500</span>
+                </div>
+                <textarea id="rev-text" class="field" rows="3" maxlength="500" style="resize:vertical;line-height:1.5" placeholder="Partagez votre expérience avec cette application...">${esc(composerText)}</textarea>
+              </div>
+
+              ${!auth.currentUser ? `
+                <div style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fff;padding:10px 12px;border-radius:11px;border:1px solid var(--border)">
+                  <span>Connectez-vous avec Google pour publier publiquement pour tous.</span>
+                  <button type="button" id="inline-google-btn" style="background:none;border:none;color:var(--primary);font-weight:700;font-size:11.5px;cursor:pointer;white-space:nowrap">Google</button>
+                </div>
+              ` : ""}
+
+              <button type="submit" class="btn" style="width:100%">Publier mon avis</button>
+            </form>
+          ` : `
+            ${justPublished ? `
+              <div class="success-banner">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                  <span>✓ Avis publié ! Voulez-vous le partager ?</span>
+                  <button type="button" id="close-published" style="background:none;border:none;color:#065F46;cursor:pointer;font-size:16px">&times;</button>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button type="button" id="share-published" class="btn" style="flex:1;min-height:36px;background:#059669;font-size:12px;border-radius:10px">Partager</button>
+                  <button type="button" id="copy-published" class="btn btn-ghost" style="flex:1;min-height:36px;font-size:12px;border-radius:10px;border-color:var(--emerald-border);color:#065F46">
+                    ${copiedId === justPublished.id ? "Copié ✓" : "Copier le texte"}
+                  </button>
+                </div>
+              </div>
+            ` : ""}
+
+            <div style="display:flex;align-items:center;gap:14px;background:var(--surface-soft);border:1px solid var(--border);border-radius:14px;padding:12px">
+              <div style="padding-right:14px;border-right:1px solid var(--border);text-align:center;flex-shrink:0">
+                <div style="font-size:28px;font-weight:800;line-height:1" class="tabular-nums">${stats.count ? stats.avg.toFixed(1) : "--"}</div>
+                <div style="margin:4px 0 2px">${renderStarsInline(stats.avg, 12)}</div>
+                <div style="font-size:11px;color:var(--muted)" class="tabular-nums">${stats.count} avis</div>
+              </div>
+              <div style="flex:1;display:flex;flex-direction:column;gap:5px">
                 ${[5, 4, 3, 2, 1].map((n, i) => `
                   <div style="display:flex;align-items:center;gap:8px">
-
-                    <span style="width:8px;font-size:10px;font-weight:500;color:#64748b">
-                      ${n}
-                    </span>
-
+                    <span style="width:10px;font-size:11px;font-weight:600;color:var(--muted)" class="tabular-nums">${n}</span>
                     <div style="flex:1;height:6px;background:#E2E8F0;border-radius:999px;overflow:hidden">
-
-                      <div style="height:100%;width:${dist[i]}%;background:#0284c7;border-radius:999px"></div>
-
+                      <div style="height:100%;width:${stats.dist[i]}%;background:var(--primary);border-radius:999px"></div>
                     </div>
-
                   </div>
                 `).join("")}
-
               </div>
-
             </div>
 
-            <a href="/apps/${encodeURIComponent(appId)}/avis" style="display:block;text-align:center;padding:10px 0;border-radius:12px;border:1px solid #0284c7;color:#0284c7;font-size:12px;font-weight:600">
-              Rédiger un avis
-            </a>
+            ${allReviews.length ? `
+              <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                <div class="filter-tabs">
+                  ${[
+                    { id: "all", label: "Tous" },
+                    { id: "five", label: "5★" },
+                    { id: "withText", label: "Commentés" }
+                  ].map(t => `<button type="button" class="filter-tab${filterMode === t.id ? " active" : ""}" data-filter="${t.id}">${t.label}</button>`).join("")}
+                </div>
+                <select id="rev-sort" aria-label="Trier les avis" style="padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--border);border-radius:9px;background:#fff;color:var(--text-secondary)">
+                  <option value="recent"${sortMode === "recent" ? " selected" : ""}>Plus récents</option>
+                  <option value="highest"${sortMode === "highest" ? " selected" : ""}>Meilleures notes</option>
+                </select>
+              </div>
+            ` : ""}
 
-          </section>
-        `;
+            ${allReviews.length === 0 ? `
+              <p class="muted" style="margin:0;font-size:12.5px;line-height:1.5">Aucun avis pour le moment. Touchez <strong>Écrire un avis</strong> pour noter cette application et partager votre retour.</p>
+            ` : filteredReviews.length === 0 ? `
+              <p class="muted" style="margin:0;font-size:12.5px">Aucun avis ne correspond à ce filtre.</p>
+            ` : `
+              <div>
+                ${filteredReviews.map(r => {
+                  const isVoted = Boolean(helpfulMap[`${a.id}:${r.id}`]);
+                  const initial = (r.name || "U").charAt(0).toUpperCase();
+                  return `
+                    <article class="review-card">
+                      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+                        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                          <div style="width:30px;height:30px;border-radius:999px;background:#F1F5F9;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--text-secondary);flex-shrink:0">${esc(initial)}</div>
+                          <div style="min-width:0">
+                            <div style="font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}</div>
+                            <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                              ${esc(r.date)}${r.highlights?.length ? ` · ${esc(r.highlights.join(", "))}` : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div style="flex-shrink:0">${renderStarsInline(r.rating, 13)}</div>
+                      </div>
+                      ${r.text ? `<p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap">${esc(r.text)}</p>` : ""}
+                      ${r.reponse ? `
+                        <div style="background:var(--tint);border-left:3px solid var(--primary);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-secondary)">
+                          <strong style="color:var(--primary)">Réponse LogicX :</strong> ${esc(r.reponse)}
+                        </div>
+                      ` : ""}
+                      <div style="display:flex;align-items:center;justify-content:space-between">
+                        <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}">
+                          👍 Utile${isVoted ? " (1)" : ""}
+                        </button>
+                        <button type="button" class="mini-btn" data-share-rev="${esc(r.id)}">
+                          Partager
+                        </button>
+                      </div>
+                    </article>
+                  `;
+                }).join("")}
+              </div>
+            `}
+          `}
+        </section>
 
-        // 6. Gestion des captures
-        const modal = document.getElementById("imgModal");
-        const modalImg = document.getElementById("modalImg");
+        ${aboutOpen ? `
+          <div class="about-overlay" role="dialog" aria-modal="true" aria-label="À propos de ${esc(a.name)}">
+            <div class="about-overlay-head">
+              <button type="button" id="close-about-btn" class="btn-circle" aria-label="Retour à la fiche">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+              </button>
+              <span style="font-size:14px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">À propos · ${esc(a.name)}</span>
+              <span style="width:36px"></span>
+            </div>
+            <div class="about-overlay-body">
+              <div style="display:flex;align-items:center;gap:12px">
+                ${tileHtml(a)}
+                <div>
+                  <div style="font-size:17px;font-weight:800">${esc(a.name)}</div>
+                  <div style="font-size:12px;font-weight:700;color:${esc(a.accentColor)}">${esc(a.dev)}</div>
+                </div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px">
+                <span class="label">Description</span>
+                <p style="margin:0;font-size:15px;font-weight:700;line-height:1.4;color:var(--text)">${esc(a.shortDesc)}</p>
+                ${a.description ? `<p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--text-secondary);white-space:pre-line">${esc(a.description)}</p>` : ""}
+              </div>
+              <div class="card-soft" style="padding:0 14px">
+                ${[
+                  { label: "Version actuelle", value: `v${a.version}` },
+                  { label: "Plateforme", value: a.platformLabel },
+                  { label: "Catégorie", value: a.category },
+                  { label: "Taille du fichier", value: a.sizeLabel },
+                  { label: "Compatibilité", value: a.compatLabel },
+                  { label: "Développeur", value: a.dev }
+                ].map((row, idx, arr) => `
+                  <div style="display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:13px;${idx < arr.length - 1 ? "border-bottom:1px solid var(--border)" : ""}">
+                    <span style="color:var(--muted)">${esc(row.label)}</span>
+                    <span style="font-weight:700;color:var(--text)" class="tabular-nums">${esc(row.value)}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        ` : ""}
+      `;
 
-        document.querySelectorAll(".capture-thumb").forEach(thumb => {
+      // Events
+      document.getElementById("back-btn")?.addEventListener("click", () => {
+        if (document.referrer && document.referrer.startsWith(location.origin)) history.back();
+        else location.href = "/";
+      });
 
-          thumb.addEventListener("click", () => {
-            modalImg.src = thumb.getAttribute("data-src");
-            modal.style.display = "flex";
-          });
-
+      document.getElementById("share-app-btn")?.addEventListener("click", async () => {
+        const res = await shareContent({
+          title: `${a.name} — LogicX Store`,
+          text: `Découvrez ${a.name} (${a.platformLabel}) sur LogicX Store — ${a.shortDesc}`,
+          url: location.href
         });
+        showToast(res === "shared" ? "Fiche partagée" : "Lien de partage copié");
+      });
 
-        window.closeModal = function() {
-          modal.style.display = "none";
-          modalImg.src = "";
-        };
+      document.getElementById("main-dl-btn")?.addEventListener("click", () => {
+        if (isWeb) {
+          const url = a.webUrl || a.downloadUrl;
+          if (!url) return;
+          window.open(url, "_blank", "noopener,noreferrer");
+          showToast(`Ouverture de ${a.name} dans le navigateur`);
+          return;
+        }
+        if (!a.downloadUrl) return;
+        addDownload(a);
+        renderTabbar("explore", allApps);
+        updateProfileButton(auth.currentUser, getOutdatedDownloads(allApps).length);
+        window.open(a.downloadUrl, "_blank", "noopener,noreferrer");
+        showToast(`Téléchargement de ${a.name} v${a.version} lancé`);
+        render();
+      });
 
-        modal.addEventListener("click", e => {
-          if (e.target === modal) {
-            window.closeModal();
-          }
+      main.querySelectorAll("[data-alt-dl]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const url = btn.getAttribute("data-alt-dl");
+          addDownload(a);
+          renderTabbar("explore", allApps);
+          if (url) window.open(url, "_blank", "noopener,noreferrer");
+          showToast(`Téléchargement de ${a.name} lancé`);
+          render();
         });
+      });
 
-      } catch (error) {
+      document.getElementById("save-btn")?.addEventListener("click", () => {
+        const saved = toggleSavedApp(a.id);
+        renderTabbar("explore", allApps);
+        showToast(saved ? `${a.name} enregistré dans la bibliothèque` : `${a.name} retiré des favoris`);
+        render();
+      });
 
-        console.error("Erreur de chargement LogicX :", error);
-
-        afficherErreur(
-          "Une erreur est survenue lors de la récupération des données. Vérifiez votre connexion puis réessayez."
-        );
-
+      function refreshCaptureDeviceUI() {
+        const thumbs = Array.from(main.querySelectorAll(".capture-thumb"));
+        const hasDesk = thumbs.some(t => t.getAttribute("data-device") === "desktop");
+        const hasPhone = thumbs.some(t => t.getAttribute("data-device") === "phone");
+        const bar = document.getElementById("capture-filter-bar");
+        if (bar) bar.style.display = hasDesk && hasPhone ? "inline-flex" : "none";
+        thumbs.forEach(t => {
+          const dev = t.getAttribute("data-device");
+          t.style.display = captureFilter === "all" || captureFilter === dev ? "" : "none";
+        });
       }
-    }
 
-    // Lancement
-    chargerApplication();
+      main.querySelectorAll(".capture-thumb").forEach(el => {
+        const img = el.querySelector("img.capture-img");
+        if (img) {
+          const updateFromImg = () => {
+            if (!img.naturalWidth || !img.naturalHeight) return;
+            const dev = img.naturalWidth > img.naturalHeight * 1.05 ? "desktop" : "phone";
+            const idx = Number(el.getAttribute("data-cap-idx"));
+            if (a.captures[idx]) a.captures[idx].device = dev;
+            el.setAttribute("data-device", dev);
+            el.classList.toggle("is-desktop", dev === "desktop");
+            el.classList.toggle("is-phone", dev === "phone");
+            const decor = el.querySelector(".capture-head-decor");
+            if (decor) {
+              decor.innerHTML = dev === "desktop"
+                ? `<span class="capture-dots"><span></span><span></span><span></span></span>`
+                : `<span class="capture-notch"></span>`;
+            }
+            const pill = el.querySelector(".capture-device-pill");
+            if (pill) {
+              pill.className = `capture-device-pill ${dev === "desktop" ? "is-desktop" : "is-phone"}`;
+              pill.innerHTML = `${dev === "desktop" ? MONITOR_ICON_SVG : PHONE_ICON_SVG}<span>${dev === "desktop" ? "Desktop" : "Téléphone"}</span>`;
+            }
+            refreshCaptureDeviceUI();
+          };
+          if (img.complete) updateFromImg();
+          else img.addEventListener("load", updateFromImg);
+        }
+        el.addEventListener("click", () => {
+          modalImg.src = el.getAttribute("data-src") || "";
+          modal.classList.add("open");
+          modal.setAttribute("aria-hidden", "false");
+        });
+      });
 
-  </script>
-</body>
-</html>
+      main.querySelectorAll("[data-cap-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          captureFilter = btn.getAttribute("data-cap-filter") || "all";
+          main.querySelectorAll("[data-cap-filter]").forEach(b => b.classList.toggle("active", b === btn));
+          refreshCaptureDeviceUI();
+        });
+      });
+
+      refreshCaptureDeviceUI();
+
+      document.getElementById("open-about-btn")?.addEventListener("click", () => {
+        aboutOpen = true;
+        render();
+      });
+
+      document.getElementById("close-about-btn")?.addEventListener("click", () => {
+        aboutOpen = false;
+        render();
+      });
+
+      document.getElementById("toggle-compose-btn")?.addEventListener("click", () => {
+        isComposing = !isComposing;
+        justPublished = null;
+        render();
+      });
+
+      document.getElementById("inline-google-btn")?.addEventListener("click", async () => {
+        try {
+          await withLoading(() => signInWithPopup(auth, new GoogleAuthProvider()), true);
+          showToast("Connecté avec Google");
+        } catch {
+          showToast("Connexion Google annulée ou bloquée");
+        }
+      });
+
+      main.querySelectorAll("[data-star]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          composerRating = Number(btn.getAttribute("data-star")) || 5;
+          render();
+        });
+      });
+
+      main.querySelectorAll("[data-tag]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const tag = btn.getAttribute("data-tag");
+          if (!tag) return;
+          selectedHighlights = selectedHighlights.includes(tag)
+            ? selectedHighlights.filter(t => t !== tag)
+            : [...selectedHighlights, tag];
+          render();
+        });
+      });
+
+      document.getElementById("rev-name")?.addEventListener("input", e => {
+        composerName = e.target.value;
+      });
+
+      document.getElementById("rev-text")?.addEventListener("input", e => {
+        composerText = e.target.value;
+        const c = document.getElementById("rev-counter");
+        if (c) c.textContent = `${composerText.length} / 500`;
+      });
+
+      document.getElementById("review-form")?.addEventListener("submit", async e => {
+        e.preventDefault();
+        const author = composerName.trim() || auth.currentUser?.displayName || "Utilisateur LogicX";
+        const body = text_trim();
