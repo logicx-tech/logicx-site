@@ -3,62 +3,340 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Compte</title>
+  <title>LogicX Store – Compte &amp; Mises à jour</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="compte">
+<body>
   <main class="page" id="main"><p class="muted">Chargement…</p></main>
-
   <script type="module">
-    import { auth } from "/js/config.js";
-    import { renderTopbar, renderTabbar, getDownloads } from "/js/nav.js";
+    import { auth, db } from "/js/config.js";
+    import {
+      addDownload,
+      compareSemver,
+      esc,
+      getDownloads,
+      getNotifyUpdates,
+      getOutdatedDownloads,
+      getPseudo,
+      normalizeApp,
+      renderTabbar,
+      renderTopbar,
+      setNotifyUpdates,
+      setPseudo,
+      showToast,
+      syncGoogleProfile,
+      tileHtml,
+      updateProfileButton,
+      withLoading
+    } from "/js/nav.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     renderTopbar();
-    renderTabbar("compte");
+    renderTabbar("library");
 
     const main = document.getElementById("main");
-    const downloadsCount = getDownloads().length;
+    let apps = [];
+    let currentUser = null;
+    let authBusy = false;
+    let editingPseudo = false;
 
-    function renderSignedOut() {
-      main.innerHTML = `
-        <div class="card" style="display:flex;flex-direction:column;gap:14px;padding:20px">
-          <h1 style="margin:0;font-size:20px;font-weight:800">Votre compte</h1>
-          <p style="margin:0;font-size:14px;line-height:1.5;color:#334155">Connectez-vous avec Google pour publier vos avis, retrouver vos applications sur tous vos appareils et être prévenu des nouvelles versions.</p>
-          <button class="btn btn-ghost" id="login">Continuer avec Google</button>
-          <p class="muted" id="err" style="margin:0"></p>
-        </div>
-        <p class="muted">Vous pouvez utiliser le site sans compte : la connexion est facultative.</p>`;
+    const GOOGLE_G_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/><path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/></svg>`;
 
-      document.getElementById("login").addEventListener("click", async () => {
-        try {
-          await signInWithPopup(auth, new GoogleAuthProvider());
-        } catch (e) {
-          document.getElementById("err").textContent = "La connexion a échoué. Réessayez.";
+    async function init() {
+      await withLoading(async () => {
+      try {
+        const snap = await getDocs(collection(db, "apps"));
+        apps = snap.docs.map(d => normalizeApp(d.data(), d.id));
+      } catch {
+        apps = [];
+      }
+      }, false);
+
+      onAuthStateChanged(auth, async user => {
+        currentUser = user;
+        if (user) {
+          await syncGoogleProfile(user, apps);
         }
+        renderTabbar("library", apps);
+        updateProfileButton(user, getOutdatedDownloads(apps).length);
+        render();
+      });
+      render();
+    }
+
+    async function handleGoogleLogin() {
+      authBusy = true;
+      render();
+      try {
+        await withLoading(async () => {
+          const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+          await syncGoogleProfile(cred.user, apps);
+          showToast(`Connecté en tant que ${cred.user.displayName || "compte Google"}`);
+        }, true);
+      } catch (err) {
+        const code = err?.code || "";
+        if (code === "auth/unauthorized-domain") {
+          showToast("Domaine non autorisé dans Firebase Auth");
+        } else if (code === "auth/popup-blocked") {
+          showToast("Autorisez les pop-ups pour Google");
+        } else {
+          showToast("Connexion Google annulée ou indisponible");
+        }
+      } finally {
+        authBusy = false;
+        render();
+      }
+    }
+
+    function render() {
+      const pseudo = getPseudo();
+      const notifyOn = getNotifyUpdates();
+      const downloads = getDownloads();
+      const outdated = getOutdatedDownloads(apps);
+      const isGoogle = Boolean(currentUser);
+      const hasSession = isGoogle || Boolean(pseudo);
+
+      const trackedEntries = downloads.map(rec => {
+        const live = apps.find(a => a.id === rec.slug);
+        const hasUpdate = Boolean(live && compareSemver(live.version, rec.version) > 0);
+        return { rec, live, hasUpdate };
+      });
+
+      const displayedName = pseudo || currentUser?.displayName || "Utilisateur";
+
+      main.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <button type="button" id="back-btn" class="btn-circle" aria-label="Retour">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <span style="font-size:14px;font-weight:700;color:var(--text-secondary)">Compte &amp; Mises à jour</span>
+          <span style="width:36px"></span>
+        </div>
+
+        ${!hasSession ? `
+          <div class="card-soft" style="display:flex;flex-direction:column;gap:14px;padding:18px">
+            <div>
+              <h1 style="margin:0 0 4px;font-size:17px;font-weight:800">Identifiez-vous sur LogicX Store</h1>
+              <p class="muted" style="margin:0;font-size:12.5px;line-height:1.5">Connectez votre compte Google pour synchroniser vos applications téléchargées ou choisissez simplement un pseudo local.</p>
+            </div>
+
+            <button type="button" id="google-btn" class="btn btn-ghost" ${authBusy ? "disabled" : ""}>
+              ${GOOGLE_G_SVG}
+              <span>${authBusy ? "Connexion en cours..." : "Continuer avec Google"}</span>
+            </button>
+
+            <div style="display:flex;align-items:center;gap:10px">
+              <div style="flex:1;height:1px;background:var(--border)"></div>
+              <span style="font-size:11px;font-weight:700;color:var(--subtle);text-transform:uppercase">ou</span>
+              <div style="flex:1;height:1px;background:var(--border)"></div>
+            </div>
+
+            <form id="pseudo-form" style="display:flex;flex-direction:column;gap:8px">
+              <label for="pseudo-input" style="font-size:12px;font-weight:700;color:var(--text-secondary)">Utiliser un pseudo</label>
+              <div style="display:flex;gap:8px">
+                <input id="pseudo-input" class="field" type="text" maxlength="40" placeholder="Ex: Nazif_Tech" style="flex:1">
+                <button type="submit" class="btn" style="min-height:44px;padding:0 16px;font-size:13px">Valider</button>
+              </div>
+            </form>
+          </div>
+        ` : `
+          <div class="card-soft" style="display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+              <div style="display:flex;align-items:center;gap:12px;min-width:0">
+                ${isGoogle && currentUser.photoURL ? `
+                  <img src="${esc(currentUser.photoURL)}" alt="${esc(displayedName)}" referrerpolicy="no-referrer" style="width:46px;height:46px;border-radius:999px;object-fit:cover;border:1px solid var(--border);flex-shrink:0">
+                ` : `
+                  <div style="width:46px;height:46px;border-radius:999px;background:var(--primary);color:#fff;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0">${esc(displayedName.charAt(0).toUpperCase())}</div>
+                `}
+                <div style="min-width:0">
+                  <div style="font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(displayedName)}</div>
+                  <div class="muted" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                    ${isGoogle ? esc(currentUser.email || "Compte Google connecté") : "Session locale (pseudo)"}
+                  </div>
+                </div>
+              </div>
+              <button type="button" id="logout-btn" class="mini-btn" style="color:#E11D48">Déconnexion</button>
+            </div>
+
+            ${!isGoogle ? `
+              <button type="button" id="link-google-btn" class="btn btn-ghost" style="min-height:40px;font-size:12.5px" ${authBusy ? "disabled" : ""}>
+                ${GOOGLE_G_SVG}
+                <span>${authBusy ? "Connexion..." : "Lier un compte Google pour synchroniser"}</span>
+              </button>
+            ` : ""}
+
+            ${editingPseudo ? `
+              <form id="edit-pseudo-form" style="display:flex;gap:8px">
+                <input id="edit-pseudo-input" class="field" type="text" maxlength="40" value="${esc(displayedName)}" style="min-height:38px;padding:6px 10px;font-size:13px">
+                <button type="submit" class="btn" style="min-height:38px;padding:0 12px;font-size:12px">Enregistrer</button>
+                <button type="button" id="cancel-pseudo" class="mini-btn" style="min-height:38px">Annuler</button>
+              </form>
+            ` : `
+              <button type="button" id="start-edit-pseudo" style="align-self:flex-start;background:none;border:none;padding:0;color:var(--primary);font-size:12px;font-weight:700;cursor:pointer">Modifier mon pseudo affiché</button>
+            `}
+          </div>
+        `}
+
+        <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            <div style="width:34px;height:34px;border-radius:10px;background:var(--tint);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+            <div style="min-width:0">
+              <div style="font-size:14px;font-weight:700">Alertes de mise à jour</div>
+              <div class="muted" style="font-size:11.5px">Prévenir lorsqu'une version plus récente sort</div>
+            </div>
+          </div>
+          <button type="button" id="notify-switch" role="switch" aria-checked="${notifyOn}" class="switch-btn${notifyOn ? " on" : ""}">
+            <span class="switch-knob"></span>
+          </button>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:10px">
+          <div class="section-head">
+            <h2 class="section-title" style="font-size:15px">Mes téléchargements (${trackedEntries.length})</h2>
+            <button type="button" id="check-updates-btn" class="section-link">Vérifier</button>
+          </div>
+
+          ${outdated.length > 0 ? `
+            <div class="update-banner">
+              <span>${outdated.length} mise${outdated.length > 1 ? "s" : ""} à jour disponible${outdated.length > 1 ? "s" : ""} pour vos applications.</span>
+            </div>
+          ` : ""}
+
+          ${trackedEntries.length === 0 ? `
+            <div class="card-soft" style="text-align:center;padding:24px 16px">
+              <p class="muted" style="margin:0;font-size:12.5px">Aucune application téléchargée liée à ce compte pour le moment.</p>
+            </div>
+          ` : `
+            <div class="list-box">
+              ${trackedEntries.map(({ rec, live, hasUpdate }) => {
+                const name = live?.name || rec.name || rec.slug;
+                const appObj = live || {
+                  id: rec.slug,
+                  name,
+                  logoSrc: rec.logoSrc || (rec.logo ? `data:image/png;base64,${rec.logo}` : ""),
+                  initials: rec.initials || name.slice(0, 2).toUpperCase(),
+                  accentColor: rec.color || "#2563EB"
+                };
+                return `
+                  <div class="app-row" style="cursor:pointer" data-open="${esc(appObj.id)}">
+                    ${tileHtml(appObj)}
+                    <div class="app-meta">
+                      <div class="app-name">${esc(name)}</div>
+                      <div class="app-sub tabular-nums">
+                        Téléchargée : v${esc(rec.version)}
+                        ${hasUpdate ? `<span style="color:#D97706;font-weight:700"> → v${esc(live.version)}</span>` : " · À jour"}
+                      </div>
+                    </div>
+                    ${hasUpdate ? `
+                      <button type="button" class="btn-dl-mini is-update" data-dl="${esc(live.id)}">Maj v${esc(live.version)}</button>
+                    ` : `<span style="font-size:11px;font-weight:700;color:var(--emerald)">✓ À jour</span>`}
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          `}
+        </div>
+      `;
+
+      document.getElementById("back-btn")?.addEventListener("click", () => {
+        if (document.referrer && document.referrer.startsWith(location.origin)) history.back();
+        else location.href = "/";
+      });
+      document.getElementById("google-btn")?.addEventListener("click", handleGoogleLogin);
+      document.getElementById("link-google-btn")?.addEventListener("click", handleGoogleLogin);
+
+      document.getElementById("pseudo-form")?.addEventListener("submit", e => {
+        e.preventDefault();
+        const val = document.getElementById("pseudo-input")?.value.trim();
+        if (!val) return;
+        setPseudo(val);
+        showToast(`Bienvenue ${val}`);
+        render();
+      });
+
+      document.getElementById("start-edit-pseudo")?.addEventListener("click", () => {
+        editingPseudo = true;
+        render();
+      });
+      document.getElementById("cancel-pseudo")?.addEventListener("click", () => {
+        editingPseudo = false;
+        render();
+      });
+      document.getElementById("edit-pseudo-form")?.addEventListener("submit", e => {
+        e.preventDefault();
+        const val = document.getElementById("edit-pseudo-input")?.value.trim();
+        if (!val) return;
+        setPseudo(val);
+        editingPseudo = false;
+        showToast(`Pseudo mis à jour : ${val}`);
+        render();
+      });
+
+      document.getElementById("logout-btn")?.addEventListener("click", async () => {
+        if (currentUser) {
+          await withLoading(() => signOut(auth), true);
+          showToast("Déconnecté de Google");
+        } else {
+          setPseudo("");
+          showToast("Session locale fermée");
+        }
+        renderTabbar("library", apps);
+        updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+        render();
+      });
+
+      document.getElementById("notify-switch")?.addEventListener("click", () => {
+        const next = !getNotifyUpdates();
+        setNotifyUpdates(next);
+        renderTabbar("library", apps);
+        updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+        showToast(next ? "Alertes de mise à jour activées" : "Alertes de mise à jour désactivées");
+        render();
+      });
+
+      document.getElementById("check-updates-btn")?.addEventListener("click", () => {
+        const total = getDownloads().length;
+        if (!total) {
+          showToast("Téléchargez une application pour suivre ses mises à jour");
+          return;
+        }
+        const count = getOutdatedDownloads(apps).length;
+        showToast(
+          count > 0
+            ? `${count} mise${count > 1 ? "s" : ""} à jour disponible${count > 1 ? "s" : ""}`
+            : "Toutes vos applications téléchargées sont à jour"
+        );
+      });
+
+      main.querySelectorAll("[data-open]").forEach(el => {
+        el.addEventListener("click", () => {
+          location.href = `/apps/${encodeURIComponent(el.getAttribute("data-open"))}`;
+        });
+      });
+
+      main.querySelectorAll("[data-dl]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          const target = apps.find(a => a.id === btn.getAttribute("data-dl"));
+          if (!target) return;
+          addDownload(target);
+          renderTabbar("library", apps);
+          updateProfileButton(auth.currentUser, getOutdatedDownloads(apps).length);
+          if (target.downloadUrl) {
+            window.open(target.downloadUrl, "_blank", "noopener,noreferrer");
+            showToast(`Mise à jour de ${target.name} v${target.version} lancée`);
+          } else {
+            location.href = `/apps/${encodeURIComponent(target.id)}`;
+          }
+          render();
+        });
       });
     }
 
-    function renderSignedIn(user) {
-      main.innerHTML = `
-        <div class="card row" style="padding:18px">
-          <div class="tile" style="width:52px;height:52px;border-radius:50%;background:#E0F2FE;color:#0369A1">${(user.displayName || "?").charAt(0).toUpperCase()}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-size:16px;font-weight:700">${user.displayName || "Compte Google"}</div>
-            <div class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${user.email || ""}</div>
-            <div style="font-size:12px;font-weight:600;color:#0369A1">Connecté avec Google</div>
-          </div>
-        </div>
-        <a class="card row" href="/mes-applications">
-          <span style="flex:1;font-weight:600">Mes applications</span>
-          <span class="pill">${downloadsCount}</span>
-        </a>
-        <button class="btn btn-ghost" id="logout">Se déconnecter</button>`;
-
-      document.getElementById("logout").addEventListener("click", () => signOut(auth));
-    }
-
-    onAuthStateChanged(auth, user => user ? renderSignedIn(user) : renderSignedOut());
+    init();
   </script>
 </body>
 </html>
