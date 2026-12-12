@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Application</title>
   <meta name="description" content="Application officielle LogicX à télécharger.">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="app"><p class="muted">Chargement de la fiche…</p></main>
@@ -45,7 +45,7 @@
       toggleSavedApp,
       updateProfileButton,
       withLoading
-    } from "/js/nav.js";
+    } from "/js/nav.js?v=3";
     import {
       addDoc,
       collection,
@@ -57,7 +57,7 @@
       serverTimestamp,
       where
     } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-    import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { GoogleAuthProvider, getRedirectResult, onAuthStateChanged, signInWithPopup, signInWithRedirect } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     renderTopbar();
     renderTabbar("explore");
@@ -100,6 +100,14 @@
     let justPublished = null;
     let copiedId = null;
     let captureFilter = "all";
+
+    getRedirectResult(auth).then(async res => {
+      if (res?.user) {
+        if (!composerName) composerName = getPseudo() || res.user.displayName || "";
+        await syncGoogleProfile(res.user, allApps);
+        showToast("Connecté avec Google");
+      }
+    }).catch(() => {});
 
     onAuthStateChanged(auth, async user => {
       if (user) {
@@ -220,13 +228,13 @@
         );
 
       const isWeb = a.deviceTarget === "web";
-      const dlBtnStyle = isWeb
-        ? "background:#E8F1FF;border:1px solid #93C5FD;color:#3B82F6;border-radius:999px"
+      const dlBtnClass = isWeb
+        ? "btn-dl-primary"
         : hasUpdate
-          ? "background:#FFFBEB;border:1px solid #FDE68A;color:#B45309;border-radius:999px"
+          ? "btn-dl-primary is-update"
           : dlRec
-            ? "background:#ECFDF5;border:1px solid #A7F3D0;color:#059669;border-radius:999px"
-            : "background:#E8F1FF;border:1px solid #93C5FD;color:#3B82F6;border-radius:999px";
+            ? "btn-dl-primary is-done"
+            : "btn-dl-primary";
       const dlBtnLabel = isWeb
         ? (a.webUrl || a.downloadUrl ? "Ouvrir l'application web" : "Bientôt disponible")
         : hasUpdate
@@ -252,7 +260,7 @@
           ${tileHtml(a, "tile-xl")}
           <div style="flex:1;min-width:0">
             <h1 style="margin:0 0 3px;font-size:21px;font-weight:800;line-height:1.2;color:var(--text)">${esc(a.name)}</h1>
-            <div style="font-size:13px;font-weight:700;color:${esc(a.accentColor)};margin-bottom:4px">${esc(a.dev)}</div>
+            <div style="font-size:13px;font-weight:700;color:#0284C7;margin-bottom:4px">${esc(a.dev)}</div>
             <div style="font-size:11.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px;align-items:center">
               <span>${esc(a.category)}</span>
               <span aria-hidden="true">·</span>
@@ -280,7 +288,7 @@
 
         <section style="display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;align-items:center;gap:10px">
-            <button type="button" id="main-dl-btn" class="btn" style="flex:1;${dlBtnStyle}" ${!a.downloadUrl ? "disabled" : ""}>
+            <button type="button" id="main-dl-btn" class="${dlBtnClass}" style="flex:1" ${!a.downloadUrl ? "disabled" : ""}>
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>${dlBtnLabel}</span>
             </button>
@@ -354,7 +362,7 @@
             <h2 style="margin:0;font-size:16px;font-weight:800">Avis et notes</h2>
             <div style="display:flex;align-items:center;gap:8px">
               <a href="/apps/${encodeURIComponent(a.id)}/avis" style="font-size:12px;font-weight:700;color:var(--primary)">Tout voir</a>
-              <button type="button" id="toggle-compose-btn" class="btn" style="min-height:36px;padding:0 12px;font-size:12px;border-radius:11px;${isComposing ? "background:#F1F5F9;color:var(--text-secondary)" : ""}">
+              <button type="button" id="toggle-compose-btn" class="btn" style="min-height:36px;padding:0 14px;font-size:12px;${isComposing ? "background:#F1F5F9;color:var(--text-secondary)" : ""}">
                 ${isComposing ? "Annuler" : "Écrire un avis"}
               </button>
             </div>
@@ -413,8 +421,8 @@
                   <button type="button" id="close-published" style="background:none;border:none;color:#065F46;cursor:pointer;font-size:16px">&times;</button>
                 </div>
                 <div style="display:flex;gap:8px">
-                  <button type="button" id="share-published" class="btn" style="flex:1;min-height:36px;background:#059669;font-size:12px;border-radius:10px">Partager</button>
-                  <button type="button" id="copy-published" class="btn btn-ghost" style="flex:1;min-height:36px;font-size:12px;border-radius:10px;border-color:var(--emerald-border);color:#065F46">
+                  <button type="button" id="share-published" class="btn" style="flex:1;min-height:36px;background:#059669;font-size:12px">Partager</button>
+                  <button type="button" id="copy-published" class="btn btn-ghost" style="flex:1;min-height:36px;font-size:12px;border-color:var(--emerald-border);color:#065F46">
                     ${copiedId === justPublished.id ? "Copié ✓" : "Copier le texte"}
                   </button>
                 </div>
@@ -514,7 +522,7 @@
                 ${tileHtml(a)}
                 <div>
                   <div style="font-size:17px;font-weight:800">${esc(a.name)}</div>
-                  <div style="font-size:12px;font-weight:700;color:${esc(a.accentColor)}">${esc(a.dev)}</div>
+                  <div style="font-size:12px;font-weight:700;color:#0284C7">${esc(a.dev)}</div>
                 </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:8px">
@@ -665,10 +673,21 @@
       });
 
       document.getElementById("inline-google-btn")?.addEventListener("click", async () => {
+        const provider = new GoogleAuthProvider();
         try {
-          await withLoading(() => signInWithPopup(auth, new GoogleAuthProvider()), true);
+          await withLoading(() => signInWithPopup(auth, provider), true);
           showToast("Connecté avec Google");
-        } catch {
+        } catch (err) {
+          const code = err?.code || "";
+          if (
+            code === "auth/popup-blocked" ||
+            code === "auth/operation-not-supported-in-this-environment" ||
+            code === "auth/cancelled-popup-request"
+          ) {
+            showToast("Redirection vers Google…");
+            await signInWithRedirect(auth, provider);
+            return;
+          }
           showToast("Connexion Google annulée ou bloquée");
         }
       });
