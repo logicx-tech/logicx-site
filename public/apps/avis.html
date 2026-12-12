@@ -3,70 +3,242 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Notes et avis</title>
+  <title>LogicX Store – Notes et avis</title>
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="accueil">
-  <main class="page" id="main"><p class="muted">Chargement…</p></main>
-
+<body>
+  <main class="page" id="main"><p class="muted">Chargement des avis…</p></main>
   <script type="module">
-    import { db } from "/js/config.js";
-    import { renderTopbar, renderTabbar, esc } from "/js/nav.js";
-    import { collection, getDocs, query, where, limit } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { auth, db } from "/js/config.js";
+    import {
+      esc,
+      formatReviewShareText,
+      getHelpfulVotes,
+      getLocalReviews,
+      getOutdatedDownloads,
+      normalizeApp,
+      renderStarsInline,
+      renderTabbar,
+      renderTopbar,
+      shareContent,
+      showToast,
+      tileHtml,
+      toggleHelpfulVote,
+      updateProfileButton,
+      withLoading
+    } from "/js/nav.js";
+    import { collection, doc, getDoc, getDocs, limit, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-    renderTopbar(`<a href="/" style="font-size:13px;font-weight:600;color:#0369A1">Toutes les applications</a>`);
-    renderTabbar("accueil");
+    renderTopbar();
+    renderTabbar("explore");
 
-    // /apps/momo-registre/avis -> "momo-registre"
     const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
     const main = document.getElementById("main");
 
-    const appSnap = await getDocs(query(collection(db, "apps"), where("slug", "==", slug), limit(1)));
-    if (appSnap.empty) {
-      main.innerHTML = `<h1 style="margin:0;font-size:22px">Application introuvable</h1>`;
-    } else {
-      const a = appSnap.docs[0].data();
-      document.title = `${a.name} – Notes et avis`;
+    async function findAppById(id) {
+      let snap = await getDocs(query(collection(db, "apps"), where("package", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      snap = await getDocs(query(collection(db, "apps"), where("slug", "==", id), limit(1)));
+      if (!snap.empty) return normalizeApp(snap.docs[0].data(), snap.docs[0].id);
+      const direct = await getDoc(doc(db, "apps", id));
+      if (direct.exists()) return normalizeApp(direct.data(), direct.id);
+      return null;
+    }
 
-      const revSnap = await getDocs(query(collection(db, "reviews"), where("appSlug", "==", slug)));
-      // Tri côté navigateur : évite un index composite Firestore
-      const reviews = revSnap.docs.map(d => d.data())
-        .sort((x, y) => (y.createdAt?.toMillis?.() || 0) - (x.createdAt?.toMillis?.() || 0));
+    let filterMode = "all";
+    let sortMode = "recent";
+    let appObj = null;
+    let reviews = [];
 
-      const ratings = reviews.map(r => r.rating).filter(r => typeof r === "number");
-      const average = ratings.length ? (ratings.reduce((s, r) => s + r, 0) / ratings.length).toFixed(1) : "--";
-      const stars = n => Array.from({ length: 5 }, (_, i) =>
-        `<span style="color:${i < Math.round(n) ? "#FFA726" : "#CBD5E1"}">★</span>`).join("");
+    async function init() {
+      await withLoading(async () => {
+      const [found, appsSnap] = await Promise.all([
+        findAppById(slug),
+        getDocs(collection(db, "apps")).catch(() => ({ docs: [] }))
+      ]);
+
+      const allApps = appsSnap.docs.map(d => normalizeApp(d.data(), d.id));
+      renderTabbar("explore", allApps);
+      updateProfileButton(auth.currentUser, getOutdatedDownloads(allApps).length);
+
+      if (!found) {
+        main.innerHTML = `<div class="card"><h1 style="margin:0 0 8px;font-size:18px">Application introuvable</h1><a href="/" class="pill">Retour à l'accueil</a></div>`;
+        return;
+      }
+
+      appObj = found;
+      document.title = `${appObj.name} – Notes et avis`;
+
+      const keys = Array.from(new Set([appObj.id, slug, appObj.docId].filter(Boolean)));
+      const snaps = await Promise.all(
+        keys.map(k => getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))).catch(() => ({ docs: [] })))
+      );
+      const seen = new Set();
+      const cloud = [];
+      for (const s of snaps) {
+        for (const d of s.docs) {
+          if (seen.has(d.id)) continue;
+          seen.add(d.id);
+          const r = d.data();
+          cloud.push({
+            id: d.id,
+            name: r.name || "Utilisateur LogicX",
+            rating: Number(r.rating) || 5,
+            text: String(r.text || ""),
+            highlights: Array.isArray(r.highlights) ? r.highlights : [],
+            reponse: r.reponse || "",
+            date: r.createdAt?.toDate
+              ? r.createdAt.toDate().toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })
+              : "Récemment",
+            createdAt: r.createdAt?.toMillis ? r.createdAt.toMillis() : 0
+          });
+        }
+      }
+
+      reviews = [...getLocalReviews(appObj.id), ...cloud];
+      }, false);
+      if (appObj) render();
+    }
+
+    function render() {
+      const count = reviews.length;
+      const avg = count ? reviews.reduce((s, r) => s + r.rating, 0) / count : 0;
+      const dist = [5, 4, 3, 2, 1].map(n => {
+        const c = reviews.filter(r => Math.round(r.rating) === n).length;
+        return count ? Math.round((c / count) * 100) : 0;
+      });
+      const helpfulMap = getHelpfulVotes();
+
+      const displayed = reviews
+        .filter(r => {
+          if (filterMode === "five" && r.rating < 5) return false;
+          if (filterMode === "withText" && !r.text) return false;
+          return true;
+        })
+        .sort((x, y) =>
+          sortMode === "highest"
+            ? y.rating - x.rating || y.createdAt - x.createdAt
+            : y.createdAt - x.createdAt
+        );
 
       main.innerHTML = `
-        <nav class="muted" style="font-size:12px"><a href="/">Accueil</a> › <a href="/apps/${encodeURIComponent(slug)}">${esc(a.name)}</a> › Notes et avis</nav>
-
-        <section class="card row" style="justify-content:space-around;padding:16px 0">
-          <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
-            <span style="font-size:20px;font-weight:700">${average}</span>
-            <span style="font-size:12px;font-weight:600">${ratings.length} avis</span>
-          </div>
-          <div style="display:flex;flex-direction:column;align-items:center;gap:4px">
-            <span style="font-size:12px;font-weight:600">Android ${esc(a.minAndroid)}+</span>
-          </div>
-          <a href="/donner-avis?app=${encodeURIComponent(slug)}" style="display:flex;flex-direction:column;align-items:center;gap:4px;color:#0F172A">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0F172A" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M12 8.2l.7 1.4 1.5.2-1.1 1.1.3 1.5-1.4-.7-1.4.7.3-1.5-1.1-1.1 1.5-.2z"/></svg>
-            <span style="font-size:12px;font-weight:600">Donner mon avis</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+          <a href="/apps/${encodeURIComponent(appObj.id)}" class="btn-circle" aria-label="Retour à la fiche">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           </a>
-        </section>
+          <span style="font-size:13px;font-weight:700;color:var(--muted)">Notes et avis</span>
+          <span style="width:36px"></span>
+        </div>
 
-        ${reviews.length ? reviews.map(r => `
-          <div class="card" style="display:flex;flex-direction:column;gap:8px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <span style="font-size:14px;font-weight:600">${esc(r.name || "Utilisateur")}</span>
-              <span class="muted" style="font-size:12px">${r.createdAt?.toDate ? r.createdAt.toDate().toLocaleDateString("fr-FR") : ""}</span>
+        <div class="card" style="display:flex;align-items:center;gap:12px">
+          ${tileHtml(appObj)}
+          <div style="flex:1;min-width:0">
+            <div style="font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appObj.name)}</div>
+            <div class="muted">${esc(appObj.platformLabel)} · v${esc(appObj.version)}</div>
+          </div>
+          <a href="/donner-avis?app=${encodeURIComponent(appObj.id)}" class="btn" style="min-height:38px;padding:0 14px;font-size:12px;border-radius:11px">Écrire un avis</a>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;align-items:center;gap:14px;background:var(--surface-soft);border:1px solid var(--border);border-radius:14px;padding:12px">
+            <div style="padding-right:14px;border-right:1px solid var(--border);text-align:center;flex-shrink:0">
+              <div style="font-size:28px;font-weight:800;line-height:1" class="tabular-nums">${count ? avg.toFixed(1) : "--"}</div>
+              <div style="margin:4px 0 2px">${renderStarsInline(avg, 12)}</div>
+              <div style="font-size:11px;color:var(--muted)" class="tabular-nums">${count} avis</div>
             </div>
-            <div style="font-size:14px;letter-spacing:2px">${stars(r.rating)}</div>
-            <p style="margin:0;font-size:14px;line-height:1.5;color:#334155">${esc(r.text)}</p>
-          </div>`).join("")
-        : `<p class="muted">Aucun avis pour le moment.</p>`}
+            <div style="flex:1;display:flex;flex-direction:column;gap:5px">
+              ${[5, 4, 3, 2, 1].map((n, i) => `
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span style="width:10px;font-size:11px;font-weight:600;color:var(--muted)" class="tabular-nums">${n}</span>
+                  <div style="flex:1;height:6px;background:#E2E8F0;border-radius:999px;overflow:hidden">
+                    <div style="height:100%;width:${dist[i]}%;background:var(--primary);border-radius:999px"></div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          ${reviews.length ? `
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+              <div class="filter-tabs">
+                ${[
+                  { id: "all", label: "Tous" },
+                  { id: "five", label: "5★" },
+                  { id: "withText", label: "Commentés" }
+                ].map(t => `<button type="button" class="filter-tab${filterMode === t.id ? " active" : ""}" data-filter="${t.id}">${t.label}</button>`).join("")}
+              </div>
+              <select id="rev-sort" aria-label="Trier les avis" style="padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--border);border-radius:9px;background:#fff;color:var(--text-secondary)">
+                <option value="recent"${sortMode === "recent" ? " selected" : ""}>Plus récents</option>
+                <option value="highest"${sortMode === "highest" ? " selected" : ""}>Meilleures notes</option>
+              </select>
+            </div>
+          ` : ""}
+
+          ${displayed.length ? `
+            <div>
+              ${displayed.map(r => {
+                const isVoted = Boolean(helpfulMap[`${appObj.id}:${r.id}`]);
+                const initial = (r.name || "U").charAt(0).toUpperCase();
+                return `
+                  <article class="review-card">
+                    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+                      <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                        <div style="width:30px;height:30px;border-radius:999px;background:#F1F5F9;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--text-secondary);flex-shrink:0">${esc(initial)}</div>
+                        <div style="min-width:0">
+                          <div style="font-size:13px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}</div>
+                          <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.date)}${r.highlights?.length ? ` · ${esc(r.highlights.join(", "))}` : ""}</div>
+                        </div>
+                      </div>
+                      <div style="flex-shrink:0">${renderStarsInline(r.rating, 13)}</div>
+                    </div>
+                    ${r.text ? `<p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap">${esc(r.text)}</p>` : ""}
+                    ${r.reponse ? `<div style="background:var(--tint);border-left:3px solid var(--primary);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-secondary)"><strong style="color:var(--primary)">Réponse LogicX :</strong> ${esc(r.reponse)}</div>` : ""}
+                    <div style="display:flex;align-items:center;justify-content:space-between">
+                      <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}">👍 Utile${isVoted ? " (1)" : ""}</button>
+                      <button type="button" class="mini-btn" data-share-rev="${esc(r.id)}">Partager</button>
+                    </div>
+                  </article>
+                `;
+              }).join("")}
+            </div>
+          ` : `<p class="muted" style="margin:0">Aucun avis pour le moment.</p>`}
+        </div>
       `;
+
+      main.querySelectorAll("[data-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          filterMode = btn.getAttribute("data-filter") || "all";
+          render();
+        });
+      });
+
+      document.getElementById("rev-sort")?.addEventListener("change", e => {
+        sortMode = e.target.value;
+        render();
+      });
+
+      main.querySelectorAll("[data-helpful]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          toggleHelpfulVote(appObj.id, btn.getAttribute("data-helpful"));
+          render();
+        });
+      });
+
+      main.querySelectorAll("[data-share-rev]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const r = reviews.find(x => x.id === btn.getAttribute("data-share-rev"));
+          if (!r) return;
+          const res = await shareContent({
+            title: `Avis sur ${appObj.name}`,
+            text: formatReviewShareText(appObj.name, r),
+            url: `${location.origin}/apps/${encodeURIComponent(appObj.id)}`
+          });
+          showToast(res === "shared" ? "Avis partagé" : "Avis copié dans le presse-papiers");
+        });
+      });
     }
+
+    init();
   </script>
 </body>
-  </html>
+</html>
