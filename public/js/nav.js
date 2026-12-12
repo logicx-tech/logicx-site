@@ -37,16 +37,7 @@ export const REVIEW_HIGHLIGHT_OPTIONS = [
   "Support réactif"
 ];
 
-const ACCENT_PALETTE = [
-  "#0EA5E9",
-  "#F97316",
-  "#10B981",
-  "#6366F1",
-  "#0D9488",
-  "#0284C7",
-  "#E11D48",
-  "#D97706"
-];
+const ACCENT_PALETTE = ["#0284C7"];
 
 export const esc = s =>
   String(s ?? "").replace(/[&<>"']/g, c => ({
@@ -57,8 +48,10 @@ export const esc = s =>
     "'": "&#39;"
   }[c]));
 
+export const LOGO_CONTOUR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" aria-hidden="true"><defs><linearGradient id="logicxAurora" x1="11" y1="128" x2="245" y2="110" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#10B981"/><stop offset="32%" stop-color="#0EA5E9"/><stop offset="56%" stop-color="#3B82F6"/><stop offset="78%" stop-color="#8B5CF6"/><stop offset="100%" stop-color="#EA580C"/></linearGradient></defs><path fill="url(#logicxAurora)" fill-rule="evenodd" d="M38.5 4L51 3.5L61 6.5L97.5 28L97 29.5L92 31.5L83.5 40L80.5 45L80.5 48L78.5 52L78.5 58L76.5 63L76.5 71L74.5 79L74.5 87L72.5 94L72.5 102L70.5 109L70.5 118L68.5 124L68.5 132L66.5 139L66.5 148L62.5 168L62.5 181L66 185.5L68 186.5L82 186.5L100 182.5L107 182.5L112 180.5L119 180.5L124 178.5L131 178.5L136 176.5L156 174.5L173 170.5L180 170.5L186 168.5L193 168.5L212 164.5L223.5 164L209 173.5L198 178.5L193 182.5L180 188.5L173 193.5L140 210.5L122 221.5L120 221.5L115 225.5L100 232.5L93 237.5L76 245.5L72 248.5L59 252.5L46 252.5L34 248.5L26 243.5L17.5 235L10.5 220L10.5 30L14.5 20L24 9.5L34 4.5Z M42 16.5L38 17.5L30 22.5L25.5 28L23.5 34L23.5 129L22.5 130L23.5 132L22.5 136L23.5 138L23.5 181L22.5 182L23.5 183L23.5 217L28.5 227L38 235.5L45 238.5L61 238.5L105 215.5L112 210.5L147 192.5L152 188.5L167 181.5L171.5 178L164 178.5L160 180.5L156 180.5L144 184.5L140 184.5L119 190.5L115 190.5L111 192.5L99 194.5L79 200.5L68 200.5L62 198.5L53.5 191L50.5 186L48.5 179L48.5 173L52.5 157L52.5 151L54.5 146L56.5 130L58.5 126L58.5 120L60.5 115L60.5 110L62.5 105L62.5 100L64.5 95L64.5 90L66.5 85L66.5 80L70.5 65L72.5 51L75.5 44L82.5 35L52 17.5Z"/><path fill="url(#logicxAurora)" fill-rule="evenodd" d="M108.5 38L115 38.5L123 42.5L128 46.5L139 51.5L156 62.5L195 83.5L200 87.5L209 91.5L214 95.5L237 108.5L242.5 115L245.5 122L245.5 134L241.5 143L231 151.5L227 152.5L208 154.5L203 156.5L196 156.5L190 158.5L182 158.5L177 160.5L170 160.5L165 162.5L144 164.5L139 166.5L132 166.5L127 168.5L107 170.5L89 174.5L79 174.5L77 173.5L74.5 170L74.5 160L76.5 154L76.5 146L78.5 139L80.5 116L82.5 109L84.5 85L86.5 79L88.5 56L91.5 48L98 40.5L102 38.5Z M108 51.5L104 53.5L101.5 58L98.5 87L96.5 94L96.5 102L94.5 110L94.5 117L92.5 124L92.5 132L90.5 139L90.5 147L88.5 153L89 160.5L94 160.5L99 158.5L105 158.5L112 156.5L119 156.5L124 154.5L131 154.5L136 152.5L144 152.5L149 150.5L156 150.5L162 148.5L169 148.5L174 146.5L193 144.5L198 142.5L205 142.5L216 139.5L222 139.5L227 137.5L230.5 134L232.5 130L232.5 126L230.5 122L226 117.5L200 103.5L195 99.5L186 95.5L167 83.5L158 79.5L143 69.5L130 63.5L127 60.5L115 53.5Z"/></svg>`;
+
 export function getLogoSvg(variant = "outline", size = 36) {
-  return `<img src="/assets/brand/logo-contour-aurora.svg" alt="" width="${size}" height="${size}" draggable="false" style="width:${size}px;height:${size}px;object-fit:contain;display:block;flex-shrink:0">`;
+  return LOGO_CONTOUR_SVG.replace("<svg ", `<svg width="${size}" height="${size}" style="width:${size}px;height:${size}px;display:block;flex-shrink:0" `);
 }
 
 export function wordmarkHtml(mode = "header") {
@@ -71,6 +64,10 @@ export function wordmarkHtml(mode = "header") {
 
 let _loadingCount = 0;
 let _hideTimer = null;
+let _minSplashTimer = null;
+let _failsafeTimer = null;
+let _splashShownAt = 0;
+let _splashMinMs = 0;
 
 export function showLoadingOverlay(translucent = false) {
   _loadingCount += 1;
@@ -78,8 +75,14 @@ export function showLoadingOverlay(translucent = false) {
     clearTimeout(_hideTimer);
     _hideTimer = null;
   }
+  if (_minSplashTimer) {
+    clearTimeout(_minSplashTimer);
+    _minSplashTimer = null;
+  }
   let el = document.getElementById("logicx-splash");
   if (!el) {
+    _splashShownAt = Date.now();
+    _splashMinMs = translucent ? 0 : 550;
     el = document.createElement("div");
     el.id = "logicx-splash";
     el.className = `splash-screen${translucent ? " is-translucent" : ""}`;
@@ -91,6 +94,15 @@ export function showLoadingOverlay(translucent = false) {
       <span class="splash-label">Chargement...</span>
     `;
     document.body.appendChild(el);
+    if (_failsafeTimer) clearTimeout(_failsafeTimer);
+    _failsafeTimer = setTimeout(() => {
+      _loadingCount = 0;
+      const target = document.getElementById("logicx-splash");
+      if (target) {
+        target.classList.add("is-fading");
+        setTimeout(() => target.remove(), 280);
+      }
+    }, 4500);
   } else {
     el.classList.remove("is-fading");
     if (translucent) el.classList.add("is-translucent");
@@ -101,14 +113,29 @@ export function showLoadingOverlay(translucent = false) {
 export function hideLoadingOverlay() {
   _loadingCount = Math.max(0, _loadingCount - 1);
   if (_loadingCount > 0) return;
+  if (_failsafeTimer) {
+    clearTimeout(_failsafeTimer);
+    _failsafeTimer = null;
+  }
   const el = document.getElementById("logicx-splash");
   if (!el) return;
-  el.classList.add("is-fading");
-  _hideTimer = setTimeout(() => {
-    if (_loadingCount === 0) {
-      el.remove();
-    }
-  }, 280);
+  const waitMs = Math.max(0, _splashMinMs - (Date.now() - _splashShownAt));
+  const doFade = () => {
+    if (_loadingCount > 0) return;
+    const target = document.getElementById("logicx-splash");
+    if (!target) return;
+    target.classList.add("is-fading");
+    _hideTimer = setTimeout(() => {
+      if (_loadingCount === 0) {
+        target.remove();
+      }
+    }, 280);
+  };
+  if (waitMs > 0) {
+    _minSplashTimer = setTimeout(doFade, waitMs);
+  } else {
+    doFade();
+  }
 }
 
 export async function withLoading(task, translucent = true) {
@@ -121,24 +148,8 @@ export async function withLoading(task, translucent = true) {
 }
 
 // --- Color & Schema Normalization ---
-function isVioletLike(hex) {
-  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return r > 90 && b > 140 && g < 110;
-}
-
-export function pickAccentColor(seed, preferred) {
-  if (typeof preferred === "string" && /^#[0-9a-fA-F]{6}$/.test(preferred.trim()) && !isVioletLike(preferred.trim())) {
-    return preferred.trim();
-  }
-  const str = String(seed || "logicx");
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
-  }
-  return ACCENT_PALETTE[hash % ACCENT_PALETTE.length];
+export function pickAccentColor() {
+  return ACCENT_PALETTE[0];
 }
 
 export const PERSON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
@@ -274,7 +285,7 @@ export function normalizeApp(raw, docId = "") {
         "--";
 
   const logoSrc = normalizeMediaSrc(a.logo);
-  const accentColor = pickAccentColor(id || name, a.couleur || a.color || a.accentColor);
+  const accentColor = pickAccentColor();
   const initials = String(a.initials || name.slice(0, 2)).toUpperCase();
 
   const captures = [];
@@ -544,7 +555,6 @@ export async function syncGoogleProfile(user, apps = []) {
     const snap = await getDoc(ref);
     const data = snap.exists() ? snap.data() : {};
 
-    // Merge saved apps
     const mergedSaved = Array.from(
       new Set([...(Array.isArray(data.savedAppIds) ? data.savedAppIds : []), ...getSavedAppIds()])
     );
@@ -552,14 +562,12 @@ export async function syncGoogleProfile(user, apps = []) {
       localStorage.setItem(KEYS.saved, JSON.stringify(mergedSaved));
     } catch {}
 
-    // Merge notify setting
     if (typeof data.notifyUpdates === "boolean") {
       try {
         localStorage.setItem(KEYS.notify, String(data.notifyUpdates));
       } catch {}
     }
 
-    // Merge downloads with cloud
     const localList = getDownloads();
     const localMap = getDownloadsMap();
     const cloudDownloads = data.downloads && typeof data.downloads === "object" ? data.downloads : {};
@@ -572,7 +580,7 @@ export async function syncGoogleProfile(user, apps = []) {
           name: matched?.name || slug,
           logo: matched?.raw?.logo || "",
           logoSrc: matched?.logoSrc || "",
-          color: matched?.accentColor || "#2563EB",
+          color: matched?.accentColor || "#0284C7",
           initials: matched?.initials || slug.slice(0, 2).toUpperCase(),
           version: rec.version,
           platformLabel: matched?.platformLabel || "Android",
@@ -734,7 +742,6 @@ export function updateProfileButton(user, updateCount = 0) {
       btn.innerHTML = `<span style="font-size:13px;font-weight:800">${esc(initial)}</span>${badgeHtml}`;
     }
   } else {
-    // Le bouton icône personne persiste tant que l'utilisateur n'est pas connecté avec Google
     btn.classList.remove("is-google");
     btn.innerHTML = `${PERSON_SVG}${badgeHtml}`;
   }
@@ -745,7 +752,7 @@ export function renderTopbar(rightExtraHtml = "") {
     const icon = document.createElement("link");
     icon.rel = "icon";
     icon.type = "image/svg+xml";
-    icon.href = "/assets/brand/logo-contour-aurora.svg";
+    icon.href = "data:image/svg+xml," + encodeURIComponent(LOGO_CONTOUR_SVG);
     document.head.appendChild(icon);
   }
 
@@ -769,6 +776,11 @@ export function renderTopbar(rightExtraHtml = "") {
       </a>
     </div>
   `;
+
+  document.getElementById("logicx-profile-btn")?.addEventListener("click", e => {
+    e.preventDefault();
+    location.href = "/compte";
+  });
 
   onAuthStateChanged(auth, user => {
     updateProfileButton(user);
@@ -817,11 +829,8 @@ export function renderStarsInline(rating, size = 12) {
 }
 
 export function tileHtml(app, extraClass = "") {
-  const accent = app.accentColor || "#0EA5E9";
   if (app.logoSrc) {
-    return `<div class="tile ${extraClass}" style="background:#FFFFFF"><img src="${esc(app.logoSrc)}" alt=""></div>`;
+    return `<div class="tile ${extraClass}" style="background:#FFFFFF;border:1px solid var(--border)"><img src="${esc(app.logoSrc)}" alt=""></div>`;
   }
-  const bg = hexToTint(accent, 0.12);
-  const border = hexToTint(accent, 0.24);
-  return `<div class="tile ${extraClass}" style="background:${bg};color:${esc(accent)};border:1px solid ${border}">${esc(app.initials || "AP")}</div>`;
+  return `<div class="tile ${extraClass}" style="background:#EFF6FF;color:#0284C7;border:1px solid #BFDBFE">${esc(app.initials || "AP")}</div>`;
 }
