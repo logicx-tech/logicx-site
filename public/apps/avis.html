@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Notes et avis</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="main"><p class="muted">Chargement des avis…</p></main>
@@ -25,8 +25,9 @@
       tileHtml,
       toggleHelpfulVote,
       updateProfileButton,
-      withLoading
-    } from "/js/nav.js";
+      withLoading,
+      withTimeout
+    } from "/js/nav.js?v=3";
     import { collection, doc, getDoc, getDocs, limit, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     renderTopbar();
@@ -34,6 +35,8 @@
 
     const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean)[1] || "");
     const main = document.getElementById("main");
+    const REVIEW_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>`;
+    const THUMBS_UP_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>`;
 
     async function findAppById(id) {
       let snap = await getDocs(query(collection(db, "apps"), where("package", "==", id), limit(1)));
@@ -53,8 +56,8 @@
     async function init() {
       await withLoading(async () => {
       const [found, appsSnap] = await Promise.all([
-        findAppById(slug),
-        getDocs(collection(db, "apps")).catch(() => ({ docs: [] }))
+        withTimeout(findAppById(slug), 6000).catch(() => null),
+        withTimeout(getDocs(collection(db, "apps")), 6000).catch(() => ({ docs: [] }))
       ]);
 
       const allApps = appsSnap.docs.map(d => normalizeApp(d.data(), d.id));
@@ -71,7 +74,7 @@
 
       const keys = Array.from(new Set([appObj.id, slug, appObj.docId].filter(Boolean)));
       const snaps = await Promise.all(
-        keys.map(k => getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))).catch(() => ({ docs: [] })))
+        keys.map(k => withTimeout(getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))), 6000).catch(() => ({ docs: [] })))
       );
       const seen = new Set();
       const cloud = [];
@@ -136,7 +139,7 @@
             <div style="font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(appObj.name)}</div>
             <div class="muted">${esc(appObj.platformLabel)} · v${esc(appObj.version)}</div>
           </div>
-          <a href="/donner-avis?app=${encodeURIComponent(appObj.id)}" class="btn" style="min-height:38px;padding:0 14px;font-size:12px;border-radius:11px">Écrire un avis</a>
+          <a href="/donner-avis?app=${encodeURIComponent(appObj.id)}" class="btn-dl-mini" style="text-decoration:none">${REVIEW_ICON_SVG}<span>Donner un avis</span></a>
         </div>
 
         <div class="card" style="display:flex;flex-direction:column;gap:14px">
@@ -194,7 +197,7 @@
                     ${r.text ? `<p style="margin:0;font-size:13px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap">${esc(r.text)}</p>` : ""}
                     ${r.reponse ? `<div style="background:var(--tint);border-left:3px solid var(--primary);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-secondary)"><strong style="color:var(--primary)">Réponse LogicX :</strong> ${esc(r.reponse)}</div>` : ""}
                     <div style="display:flex;align-items:center;justify-content:space-between">
-                      <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}">👍 Utile${isVoted ? " (1)" : ""}</button>
+                      <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}" style="display:inline-flex;align-items:center;gap:5px">${THUMBS_UP_SVG}<span>Utile${isVoted ? " (1)" : ""}</span></button>
                       <button type="button" class="mini-btn" data-share-rev="${esc(r.id)}">Partager</button>
                     </div>
                   </article>
