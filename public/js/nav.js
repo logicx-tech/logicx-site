@@ -207,10 +207,20 @@ export function validDownloadUrl(url) {
 export function normalizeMediaSrc(val) {
   if (typeof val !== "string" || !val.trim()) return "";
   const v = val.trim();
-  if (v.startsWith("http://") || v.startsWith("https://") || v.startsWith("data:") || v.startsWith("/")) {
+  if (v.startsWith("http://") || v.startsWith("https://") || v.startsWith("data:")) {
     return v;
   }
-  return `data:image/png;base64,${v}`;
+  if (v.startsWith("/") && !v.startsWith("/9j/") && v.length < 300 && !/^[A-Za-z0-9+/=]+$/.test(v.slice(0, 64))) {
+    return v;
+  }
+  const mime = v.startsWith("/9j/")
+    ? "image/jpeg"
+    : v.startsWith("UklGR")
+      ? "image/webp"
+      : v.startsWith("R0lGOD")
+        ? "image/gif"
+        : "image/png";
+  return `data:${mime};base64,${v}`;
 }
 
 export function formatBytes(octets) {
@@ -235,7 +245,7 @@ export function normalizeApp(raw, docId = "") {
   const category = String(a.categorie || a.category || "Applications").trim();
   const description = String(a.description || "").trim();
   const shortDesc = String(
-    a.courteDescription || a.shortDescription || a.tagline || a.resume || deriveShortDesc(description, category)
+    a.descriptionCourte || a.courteDescription || a.shortDescription || a.tagline || a.resume || deriveShortDesc(description, category)
   ).trim();
 
   const lienWeb = validDownloadUrl(a.lienWeb || a.webUrl);
@@ -384,10 +394,49 @@ const KEYS = {
 export function getDownloads() {
   try {
     const arr = JSON.parse(localStorage.getItem(KEYS.downloads) || "[]");
-    return Array.isArray(arr) ? arr : [];
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter(d => d && typeof d === "object" && (d.slug || d.id || d.name))
+      .map(d => {
+        const slug = String(d.slug || d.id || "").trim();
+        const name = String(d.name || slug || "Application").trim();
+        return {
+          ...d,
+          slug,
+          name,
+          version: String(d.version || "1.0")
+        };
+      })
+      .filter(d => d.slug);
   } catch {
     return [];
   }
+}
+
+export function withTimeout(promise, ms = 6000) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
+export function getCachedApps() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem("logicx_apps_lite_v1") || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setCachedApps(appsList) {
+  try {
+    const lite = (appsList || []).map(a => ({ ...a, captures: [] }));
+    sessionStorage.setItem("logicx_apps_lite_v1", JSON.stringify(lite));
+  } catch {}
 }
 
 function saveDownloadsList(list) {
