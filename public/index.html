@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Applications Android &amp; PC</title>
   <meta name="description" content="Téléchargez les applications et logiciels PC officiels de LogicX.">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="main"><p class="muted">Chargement du catalogue…</p></main>
@@ -18,7 +18,6 @@
       getDownloadsMap,
       getNotifyUpdates,
       getOutdatedDownloads,
-      hexToTint,
       miniDlBtnHtml,
       normalizeApp,
       renderTabbar,
@@ -28,7 +27,7 @@
       syncGoogleProfile,
       tileHtml,
       updateProfileButton
-    } from "/js/nav.js";
+    } from "/js/nav.js?v=3";
     import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
@@ -140,10 +139,9 @@
       const ratingPart = rating
         ? `<span style="color:#D97706;font-weight:700">★ ${rating.toFixed(1)}</span><span aria-hidden="true">·</span>`
         : "";
-      const tint = hexToTint(app.accentColor, 0.03);
       return `
-        <div class="app-row" style="background:${tint};cursor:pointer" data-open="${esc(app.id)}">
-          ${index !== null ? `<span class="app-rank tabular-nums" style="color:${esc(app.accentColor)}">${index + 1}</span>` : ""}
+        <div class="app-row" style="cursor:pointer" data-open="${esc(app.id)}">
+          ${index !== null ? `<span class="app-rank tabular-nums">${index + 1}</span>` : ""}
           ${tileHtml(app)}
           <div class="app-meta">
             <div class="app-name">${esc(app.name)}</div>
@@ -231,8 +229,8 @@
                 const spRating = getAppRating(sp);
                 return `
                   <div class="spotlight-card" data-open="${esc(sp.id)}">
-                    <div class="spotlight-banner" style="background:${hexToTint(sp.accentColor, 0.12)};border-color:${hexToTint(sp.accentColor, 0.18)}">
-                      <span class="spotlight-banner-chip" style="background:${hexToTint(sp.accentColor, 0.16)};color:${esc(sp.accentColor)}">${esc(sp.category)} · ${esc(sp.platformLabel)}</span>
+                    <div class="spotlight-banner">
+                      <span class="spotlight-banner-chip">${esc(sp.category)} · ${esc(sp.platformLabel)}</span>
                       <p class="spotlight-banner-title">${esc(sp.shortDesc)}</p>
                     </div>
                     <div class="spotlight-footer">
@@ -260,7 +258,7 @@
               </div>
               <div class="featured-rail">
                 ${featuredApps.map(app => `
-                  <div class="featured-card" style="cursor:pointer;background:${hexToTint(app.accentColor, 0.06)};border-color:${hexToTint(app.accentColor, 0.18)}" data-open="${esc(app.id)}">
+                  <div class="featured-card" data-open="${esc(app.id)}">
                     ${tileHtml(app, "tile-lg")}
                     <div style="font-size:14px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(app.name)}</div>
                     <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(app.platformLabel)}</div>
