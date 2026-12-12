@@ -18,6 +18,7 @@
   <script type="module">
     import { auth, db } from "/js/config.js";
     import {
+      DL_ICON_SVG,
       GLOBE_ICON_SVG,
       MONITOR_ICON_SVG,
       PHONE_ICON_SVG,
@@ -44,7 +45,8 @@
       toggleHelpfulVote,
       toggleSavedApp,
       updateProfileButton,
-      withLoading
+      withLoading,
+      withTimeout
     } from "/js/nav.js?v=3";
     import {
       addDoc,
@@ -85,6 +87,11 @@
       4: "4/5 · Très bien",
       5: "5/5 · Excellent"
     };
+    const MAX_SHORTCUT_REVIEWS = 5;
+    const REVIEW_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6"/><path d="M9 10h6"/></svg>`;
+    const THUMBS_UP_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>`;
+    const CHEVRON_RIGHT_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><polyline points="9 18 15 12 9 6"/></svg>`;
+    const CHECK_CIRCLE_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
 
     let currentApp = null;
     let allApps = [];
@@ -137,8 +144,8 @@
       await withLoading(async () => {
       try {
         const [found, appsSnap] = await Promise.all([
-          findAppById(appId),
-          getDocs(collection(db, "apps")).catch(() => ({ docs: [] }))
+          withTimeout(findAppById(appId), 7000),
+          withTimeout(getDocs(collection(db, "apps")), 7000).catch(() => ({ docs: [] }))
         ]);
 
         allApps = appsSnap.docs.map(d => normalizeApp(d.data(), d.id));
@@ -154,7 +161,7 @@
 
         const slugKeys = Array.from(new Set([currentApp.id, appId, currentApp.docId].filter(Boolean)));
         const reviewSnaps = await Promise.all(
-          slugKeys.map(k => getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))).catch(() => ({ docs: [] })))
+          slugKeys.map(k => withTimeout(getDocs(query(collection(db, "reviews"), where("appSlug", "==", k))), 6000).catch(() => ({ docs: [] })))
         );
         const seenIds = new Set();
         const merged = [];
@@ -227,7 +234,10 @@
             : y.createdAt - x.createdAt
         );
 
+      const visibleReviews = filteredReviews.slice(0, MAX_SHORTCUT_REVIEWS);
+      const hasMoreReviews = filteredReviews.length > MAX_SHORTCUT_REVIEWS;
       const isWeb = a.deviceTarget === "web";
+      const canLaunch = isWeb ? Boolean(a.webUrl || a.downloadUrl) : Boolean(a.downloadUrl);
       const dlBtnClass = isWeb
         ? "btn-dl-primary"
         : hasUpdate
@@ -240,9 +250,9 @@
         : hasUpdate
           ? `Mettre à jour (v${esc(a.version)})`
           : dlRec
-            ? `Télécharger à nouveau (${esc(a.sizeLabel)})`
+            ? "Télécharger à nouveau"
             : a.downloadUrl
-              ? `Télécharger (${esc(a.sizeLabel)})`
+              ? "Télécharger"
               : "Bientôt disponible";
 
       main.innerHTML = `
@@ -288,8 +298,8 @@
 
         <section style="display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;align-items:center;gap:10px">
-            <button type="button" id="main-dl-btn" class="${dlBtnClass}" style="flex:1" ${!a.downloadUrl ? "disabled" : ""}>
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <button type="button" id="main-dl-btn" class="${dlBtnClass}" style="flex:1" ${!canLaunch ? "disabled" : ""}>
+              ${isWeb ? GLOBE_ICON_SVG : DL_ICON_SVG}
               <span>${dlBtnLabel}</span>
             </button>
             <button type="button" id="save-btn" class="btn-icon${isSaved ? " is-saved" : ""}" aria-label="Enregistrer dans la bibliothèque" title="Enregistrer">
@@ -360,12 +370,9 @@
         <section class="card" style="display:flex;flex-direction:column;gap:14px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <h2 style="margin:0;font-size:16px;font-weight:800">Avis et notes</h2>
-            <div style="display:flex;align-items:center;gap:8px">
-              <a href="/apps/${encodeURIComponent(a.id)}/avis" style="font-size:12px;font-weight:700;color:var(--primary)">Tout voir</a>
-              <button type="button" id="toggle-compose-btn" class="btn" style="min-height:36px;padding:0 14px;font-size:12px;${isComposing ? "background:#F1F5F9;color:var(--text-secondary)" : ""}">
-                ${isComposing ? "Annuler" : "Écrire un avis"}
-              </button>
-            </div>
+            <button type="button" id="toggle-compose-btn" class="${isComposing ? "mini-btn" : "btn-dl-mini"}">
+              ${isComposing ? "Annuler" : `${REVIEW_ICON_SVG}<span>Donner un avis</span>`}
+            </button>
           </div>
 
           ${isComposing ? `
@@ -417,7 +424,7 @@
             ${justPublished ? `
               <div class="success-banner">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                  <span>✓ Avis publié ! Voulez-vous le partager ?</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px">${CHECK_CIRCLE_SVG}<span>Avis publié ! Voulez-vous le partager ?</span></span>
                   <button type="button" id="close-published" style="background:none;border:none;color:#065F46;cursor:pointer;font-size:16px">&times;</button>
                 </div>
                 <div style="display:flex;gap:8px">
@@ -464,12 +471,12 @@
             ` : ""}
 
             ${allReviews.length === 0 ? `
-              <p class="muted" style="margin:0;font-size:12.5px;line-height:1.5">Aucun avis pour le moment. Touchez <strong>Écrire un avis</strong> pour noter cette application et partager votre retour.</p>
-            ` : filteredReviews.length === 0 ? `
+              <p class="muted" style="margin:0;font-size:12.5px;line-height:1.5">Aucun avis pour le moment. Touchez <strong>Donner un avis</strong> pour noter cette application et partager votre retour.</p>
+            ` : visibleReviews.length === 0 ? `
               <p class="muted" style="margin:0;font-size:12.5px">Aucun avis ne correspond à ce filtre.</p>
             ` : `
               <div>
-                ${filteredReviews.map(r => {
+                ${visibleReviews.map(r => {
                   const isVoted = Boolean(helpfulMap[`${a.id}:${r.id}`]);
                   const initial = (r.name || "U").charAt(0).toUpperCase();
                   return `
@@ -493,8 +500,8 @@
                         </div>
                       ` : ""}
                       <div style="display:flex;align-items:center;justify-content:space-between">
-                        <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}">
-                          👍 Utile${isVoted ? " (1)" : ""}
+                        <button type="button" class="mini-btn${isVoted ? " active" : ""}" data-helpful="${esc(r.id)}" style="display:inline-flex;align-items:center;gap:5px">
+                          ${THUMBS_UP_SVG}<span>Utile${isVoted ? " (1)" : ""}</span>
                         </button>
                         <button type="button" class="mini-btn" data-share-rev="${esc(r.id)}">
                           Partager
@@ -503,6 +510,10 @@
                     </article>
                   `;
                 }).join("")}
+                <a href="/apps/${encodeURIComponent(a.id)}/avis" style="margin-top:12px;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 14px;border-radius:999px;background:#EFF6FF;border:1px solid #93C5FD;font-size:12.5px;font-weight:700;color:#2563EB;text-decoration:none">
+                  <span>${hasMoreReviews ? `Voir plus (${filteredReviews.length - MAX_SHORTCUT_REVIEWS} autre${filteredReviews.length - MAX_SHORTCUT_REVIEWS > 1 ? "s" : ""})` : "Voir plus"}</span>
+                  ${CHEVRON_RIGHT_SVG}
+                </a>
               </div>
             `}
           `}
