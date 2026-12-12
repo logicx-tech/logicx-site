@@ -4,13 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>LogicX Store – Bibliothèque</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=3">
 </head>
 <body>
   <main class="page" id="main"><p class="muted">Chargement de votre bibliothèque…</p></main>
   <script type="module">
     import { auth, db } from "/js/config.js";
     import {
+      DL_ICON_SVG,
       addDownload,
       compareSemver,
       esc,
@@ -19,7 +20,6 @@
       getOutdatedDownloads,
       getPseudo,
       getSavedAppIds,
-      hexToTint,
       miniDlBtnHtml,
       markAllSeen,
       normalizeApp,
@@ -31,7 +31,7 @@
       tileHtml,
       updateProfileButton,
       withLoading
-    } from "/js/nav.js";
+    } from "/js/nav.js?v=3";
     import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
     import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
@@ -76,7 +76,7 @@
       function rowFromDownload(rec) {
         const live = apps.find(a => a.id === rec.slug);
         const name = live?.name || rec.name || rec.slug;
-        const accent = live?.accentColor || rec.color || "#2563EB";
+        const accent = live?.accentColor || rec.color || "#0284C7";
         const hasUpdate = Boolean(live && compareSemver(live.version, rec.version) > 0);
         const appObj = live || {
           id: rec.slug,
@@ -90,7 +90,7 @@
         };
 
         return `
-          <div class="app-row" style="background:${hexToTint(accent, 0.03)};cursor:pointer" data-open="${esc(appObj.id)}">
+          <div class="app-row" style="cursor:pointer" data-open="${esc(appObj.id)}">
             ${tileHtml(appObj)}
             <div class="app-meta">
               <div class="app-name">${esc(name)}</div>
@@ -115,10 +115,10 @@
           ? `<button type="button" class="btn-dl-mini is-update" data-update="${esc(app.id)}">Maj v${esc(app.version)}</button>`
           : rec
             ? `<button type="button" class="btn-dl-mini is-done" data-update="${esc(app.id)}">✓ Téléchargé</button>`
-            : `<button type="button" class="btn-dl-mini" style="background:${esc(app.accentColor)}" data-update="${esc(app.id)}">Télécharger</button>`;
+            : `<button type="button" class="btn-dl-mini" data-update="${esc(app.id)}">${DL_ICON_SVG}<span>Télécharger</span></button>`;
 
         return `
-          <div class="app-row" style="background:${hexToTint(app.accentColor, 0.03)};cursor:pointer" data-open="${esc(app.id)}">
+          <div class="app-row" style="cursor:pointer" data-open="${esc(app.id)}">
             ${tileHtml(app)}
             <div class="app-meta">
               <div class="app-name">${esc(app.name)}</div>
