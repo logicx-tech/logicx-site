@@ -98,6 +98,7 @@
     let cloudReviews = [];
     let isComposing = new URLSearchParams(location.search).get("avis") === "1";
     let focusReviewSheetOnOpen = isComposing;
+    let reviewSheetExpanded = window.matchMedia("(min-width: 600px)").matches;
     let aboutOpen = false;
     let composerRating = 5;
     let selectedHighlights = [];
@@ -215,6 +216,7 @@
 
     function closeReviewSheet() {
       isComposing = false;
+      reviewSheetExpanded = false;
       const url = new URL(location.href);
       url.searchParams.delete("avis");
       history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
@@ -387,7 +389,7 @@
 
           ${isComposing ? `
             <div class="review-sheet-backdrop" id="review-sheet-backdrop">
-              <section class="review-sheet" role="dialog" aria-modal="true" aria-labelledby="review-sheet-title">
+              <section class="review-sheet${reviewSheetExpanded ? " is-expanded" : ""}" role="dialog" aria-modal="true" aria-labelledby="review-sheet-title">
                 <div class="review-sheet-grabber" aria-hidden="true"><span></span></div>
                 <header class="review-sheet-header">
                   <div>
@@ -430,6 +432,7 @@
                     </div>
                   </section>
 
+                  ${reviewSheetExpanded ? `
                   <fieldset class="review-form-section review-highlights">
                     <legend class="review-section-heading">
                       <span class="review-step" aria-hidden="true">02</span>
@@ -479,6 +482,18 @@
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
                     </button>
                   </div>
+                  ` : `
+                    <div class="review-sheet-next-step">
+                      <div>
+                        <strong>Ajouter un commentaire</strong>
+                        <p>Facultatif · vous pourrez aussi préciser votre avis.</p>
+                      </div>
+                      <button type="button" id="expand-review-sheet" class="btn">
+                        Continuer
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m5 12 7 7 7-7"/></svg>
+                      </button>
+                    </div>
+                  `}
                 </form>
               </section>
             </div>
@@ -751,9 +766,16 @@
           return;
         }
         isComposing = true;
+        reviewSheetExpanded = window.matchMedia("(min-width: 600px)").matches;
         focusReviewSheetOnOpen = true;
         justPublished = null;
         render();
+      });
+
+      document.getElementById("expand-review-sheet")?.addEventListener("click", () => {
+        reviewSheetExpanded = true;
+        render();
+        document.getElementById("rev-name")?.focus({ preventScroll: true });
       });
 
       document.getElementById("close-review-sheet")?.addEventListener("click", closeReviewSheet);
