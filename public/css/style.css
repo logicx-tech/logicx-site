@@ -25,7 +25,6 @@
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
-
 *::-webkit-scrollbar {
   display: none;
 }
@@ -160,8 +159,8 @@ button, input, textarea, select {
   height: 96px;
   position: relative;
   overflow: hidden;
-  -webkit-mask-image: url('/assets/brand/logo-contour.png');
-  mask-image: url('/assets/brand/logo-contour.png');
+  -webkit-mask-image: url('/assets/brand/logo-contour-aurora.svg');
+  mask-image: url('/assets/brand/logo-contour-aurora.svg');
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;
