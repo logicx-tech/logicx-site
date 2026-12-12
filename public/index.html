@@ -3,58 +3,359 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>LogicX – Nos applications</title>
-  <meta name="description" content="Les applications de LogicX, en un seul endroit.">
+  <title>LogicX Store – Applications Android &amp; PC</title>
+  <meta name="description" content="Téléchargez les applications et logiciels PC officiels de LogicX.">
   <link rel="stylesheet" href="/css/style.css">
 </head>
-<body data-section="accueil">
-  <main class="page" id="main"><p class="muted">Chargement…</p></main>
-
+<body>
+  <main class="page" id="main"><p class="muted">Chargement du catalogue…</p></main>
   <script type="module">
-    import { db } from "/js/config.js";
-    import { renderTopbar, renderTabbar, esc } from "/js/nav.js";
-    import { collection, getDocs, orderBy, query } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { auth, db } from "/js/config.js";
+    import {
+      addDownload,
+      compareSemver,
+      esc,
+      getDownloadsMap,
+      getNotifyUpdates,
+      getOutdatedDownloads,
+      hexToTint,
+      miniDlBtnHtml,
+      normalizeApp,
+      renderTabbar,
+      withLoading,
+      renderTopbar,
+      showToast,
+      syncGoogleProfile,
+      tileHtml,
+      updateProfileButton
+    } from "/js/nav.js";
+    import { collection, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+    import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-    renderTopbar(`<a href="/recherche" style="font-size:13px;font-weight:600;color:#0369A1">Toutes les applications</a>`);
-    renderTabbar("accueil");
+    const params = new URLSearchParams(location.search);
+    const initialTab = ["explore", "apps", "games"].includes(params.get("tab")) ? params.get("tab") : "explore";
+    let activeTab = initialTab;
+    let selectedCategory = "Tout";
+    let searchQuery = "";
+    let apps = [];
+    let ratingsByApp = {};
+
+    renderTopbar();
+    renderTabbar(activeTab);
 
     const main = document.getElementById("main");
-    // Correction : on trie par "nom" (au lieu de "name")
-    const snap = await getDocs(query(collection(db, "apps"), orderBy("nom")));
-    const apps = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 
-    const card = a => `
-      <a class="card row" href="/apps/${encodeURIComponent(a.package)}">
-        <div class="tile" style="overflow:hidden;background:#0369A1">
-          ${a.logo ? `<img src="data:image/png;base64,${a.logo}" style="width:100%;height:100%;object-fit:cover;">` : esc(a.nom ? a.nom.substring(0, 2).toUpperCase() : "AP")}
-        </div>
-        <div style="flex:1;min-width:0">
-          <div style="font-size:16px;font-weight:600">${esc(a.nom)}</div>
-          <div class="muted">Version ${esc(a.version)}</div>
-        </div>
-        <span class="pill">Voir</span>
-      </a>`;
+    async function loadCatalog() {
+      return withLoading(async () => {
+      try {
+        const [appsSnap, reviewsSnap] = await Promise.all([
+          getDocs(collection(db, "apps")),
+          getDocs(collection(db, "reviews")).catch(() => ({ docs: [] }))
+        ]);
 
-    main.innerHTML = `
-      <div class="card" style="background:#fff">
-        <span class="label">Application du moment</span>
-        ${apps[0] ? `
-          <div class="row" style="margin-top:12px">
-            <div class="tile" style="width:52px;height:52px;overflow:hidden;background:#0369A1">
-              ${apps[0].logo ? `<img src="data:image/png;base64,${apps[0].logo}" style="width:100%;height:100%;object-fit:cover;">` : esc(apps[0].nom ? apps[0].nom.substring(0, 2).toUpperCase() : "AP")}
-            </div>
-            <div style="flex:1;min-width:0">
-              <div style="font-size:18px;font-weight:700">${esc(apps[0].nom)}</div>
-              <div class="muted">${esc(apps[0].description || "")}</div>
+        const rawApps = appsSnap.docs.map(d => normalizeApp(d.data(), d.id));
+        rawApps.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+        apps = rawApps;
+
+        const ratingAccum = {};
+        for (const d of reviewsSnap.docs) {
+          const r = d.data();
+          const slug = String(r.appSlug || "").trim();
+          const val = Number(r.rating);
+          if (slug && Number.isFinite(val) && val >= 1 && val <= 5) {
+            if (!ratingAccum[slug]) ratingAccum[slug] = { sum: 0, count: 0 };
+            ratingAccum[slug].sum += val;
+            ratingAccum[slug].count += 1;
+          }
+        }
+        ratingsByApp = {};
+        for (const [slug, acc] of Object.entries(ratingAccum)) {
+          ratingsByApp[slug] = { avg: acc.sum / acc.count, count: acc.count };
+        }
+
+        renderTabbar(activeTab, apps);
+
+        onAuthStateChanged(auth, async user => {
+          if (user) {
+            await syncGoogleProfile(user, apps);
+            renderTabbar(activeTab, apps);
+          }
+          const outdated = getOutdatedDownloads(apps);
+          updateProfileButton(user, outdated.length);
+        });
+
+        render();
+      } catch (err) {
+        console.error("Erreur chargement LogicX Store :", err);
+        main.innerHTML = `
+          <div class="card">
+            <h2 style="margin:0 0 8px;font-size:17px">Catalogue temporairement indisponible</h2>
+            <p class="muted" style="margin:0">Vérifiez votre connexion internet puis actualisez la page.</p>
+          </div>
+        `;
+      }
+      }, false);
+    }
+
+    function getAppRating(app) {
+      return ratingsByApp[app.id]?.avg || null;
+    }
+
+    function triggerAppDownload(app) {
+      if (app.deviceTarget === "web") {
+        const targetUrl = app.webUrl || app.downloadUrl;
+        if (targetUrl) {
+          window.open(targetUrl, "_blank", "noopener,noreferrer");
+          showToast(`Ouverture de ${app.name} dans le navigateur`);
+        } else {
+          location.href = `/apps/${encodeURIComponent(app.id)}`;
+        }
+        return;
+      }
+
+      addDownload(app);
+      renderTabbar(activeTab, apps);
+      const outdated = getOutdatedDownloads(apps);
+      updateProfileButton(auth.currentUser, outdated.length);
+
+      if (app.downloadUrl) {
+        window.open(app.downloadUrl, "_blank", "noopener,noreferrer");
+        showToast(`Téléchargement de ${app.name} v${app.version} lancé`);
+      } else {
+        location.href = `/apps/${encodeURIComponent(app.id)}`;
+      }
+      render();
+    }
+
+    function actionButtonHtml(app) {
+      const dlMap = getDownloadsMap();
+      const rec = dlMap[app.id];
+      const hasUpdate = Boolean(rec && compareSemver(app.version, rec.version) > 0);
+      const isDone = Boolean(rec && !hasUpdate);
+      return miniDlBtnHtml(app, rec, hasUpdate, isDone);
+    }
+
+    function appRowHtml(app, index = null) {
+      const rating = getAppRating(app);
+      const ratingPart = rating
+        ? `<span style="color:#D97706;font-weight:700">★ ${rating.toFixed(1)}</span><span aria-hidden="true">·</span>`
+        : "";
+      const tint = hexToTint(app.accentColor, 0.03);
+      return `
+        <div class="app-row" style="background:${tint};cursor:pointer" data-open="${esc(app.id)}">
+          ${index !== null ? `<span class="app-rank tabular-nums" style="color:${esc(app.accentColor)}">${index + 1}</span>` : ""}
+          ${tileHtml(app)}
+          <div class="app-meta">
+            <div class="app-name">${esc(app.name)}</div>
+            <div class="app-sub">
+              ${ratingPart.replace("font-weight:700", "font-weight:600;white-space:nowrap;flex-shrink:0")}
+              <span class="app-sub-plat">${esc(app.platformLabel)}</span>
+              <span aria-hidden="true" class="app-sub-fixed">·</span>
+              <span class="tabular-nums app-sub-fixed">${esc(app.sizeLabel)}</span>
             </div>
           </div>
-          <a class="btn" style="margin-top:12px;background:var(--tint);color:var(--primary);height:40px;width:auto;align-self:flex-start;padding:0 18px" href="/apps/${encodeURIComponent(apps[0].package)}">Découvrir</a>`
-        : `<p class="muted">Aucune application pour le moment.</p>`}
-      </div>
+          ${actionButtonHtml(app)}
+        </div>
+      `;
+    }
 
-      <h1 style="margin:0;font-size:18px;font-weight:700">Nos applications</h1>
-      ${apps.length ? apps.map(card).join("") : `<p class="muted">Aucune application pour le moment.</p>`}
-    `;
+    function render() {
+      const pool =
+        activeTab === "apps"
+          ? apps.filter(a => a.type === "app")
+          : activeTab === "games"
+            ? apps.filter(a => a.type === "game")
+            : apps;
+
+      const hasPc = pool.some(a => a.deviceTarget === "pc" || a.deviceTarget === "multi");
+      const categories = ["Tout", ...(hasPc ? ["PC"] : []), ...Array.from(new Set(pool.map(a => a.category).filter(Boolean)))];
+
+      const filteredPool =
+        selectedCategory === "Tout"
+          ? pool
+          : selectedCategory === "PC"
+            ? pool.filter(a => a.deviceTarget === "pc" || a.deviceTarget === "multi")
+            : pool.filter(a => a.category === selectedCategory);
+
+      const q = searchQuery.trim().toLowerCase();
+      const searchResults = q
+        ? apps.filter(a =>
+            `${a.name} ${a.category} ${a.platformLabel} ${a.shortDesc} ${a.description}`.toLowerCase().includes(q)
+          )
+        : [];
+
+      const outdated = getOutdatedDownloads(apps);
+      const notifyOn = getNotifyUpdates();
+      const featuredApps = (pool.filter(a => a.featured).length ? pool.filter(a => a.featured) : pool).slice(0, 6);
+      const spotlightApps = featuredApps.slice(0, 4);
+
+      const listHeading =
+        activeTab === "games"
+          ? "Classement Jeux"
+          : activeTab === "apps"
+            ? "Meilleures Applications"
+            : "Tendances actuelles";
+
+      main.innerHTML = `
+        <div class="search-wrap">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#64748B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="catalog-search" class="search-input" type="search" value="${esc(searchQuery)}" placeholder="Rechercher apps, outils PC, jeux..." aria-label="Rechercher une application">
+          ${searchQuery ? `<button type="button" id="clear-search" class="search-clear" aria-label="Effacer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg></button>` : ""}
+        </div>
+
+        ${q ? `
+          <div class="section-head">
+            <h1 class="section-title">Résultats (${searchResults.length})</h1>
+          </div>
+          ${searchResults.length
+            ? `<div class="list-box">${searchResults.map(a => appRowHtml(a)).join("")}</div>`
+            : `<div class="card-soft" style="text-align:center;padding:34px 16px"><p class="muted" style="margin:0">Aucune application trouvée pour « ${esc(searchQuery.trim())} ».</p></div>`
+          }
+        ` : `
+          ${notifyOn && outdated.length > 0 ? `
+            <a href="/mes-applications" class="update-banner">
+              <span>${outdated.length} mise${outdated.length > 1 ? "s" : ""} à jour disponible${outdated.length > 1 ? "s" : ""} sur vos apps</span>
+              <span style="color:#B45309">Voir ›</span>
+            </a>
+          ` : ""}
+
+          <div class="chips-row">
+            ${categories.map(cat => `
+              <button type="button" class="chip${selectedCategory === cat ? " active" : ""}" data-cat="${esc(cat)}">${esc(cat)}</button>
+            `).join("")}
+          </div>
+
+          ${activeTab === "explore" && selectedCategory === "Tout" && spotlightApps.length ? `
+            <div class="spotlight-rail">
+              ${spotlightApps.map(sp => {
+                const spRating = getAppRating(sp);
+                return `
+                  <div class="spotlight-card" data-open="${esc(sp.id)}">
+                    <div class="spotlight-banner" style="background:${hexToTint(sp.accentColor, 0.12)};border-color:${hexToTint(sp.accentColor, 0.18)}">
+                      <span class="spotlight-banner-chip" style="background:${hexToTint(sp.accentColor, 0.16)};color:${esc(sp.accentColor)}">${esc(sp.category)} · ${esc(sp.platformLabel)}</span>
+                      <p class="spotlight-banner-title">${esc(sp.shortDesc)}</p>
+                    </div>
+                    <div class="spotlight-footer">
+                      ${tileHtml(sp)}
+                      <div class="app-meta">
+                        <div class="app-name">${esc(sp.name)}</div>
+                        <div class="app-sub">
+                          <span class="app-sub-plat">${esc(sp.dev)}</span>
+                          ${spRating ? `<span aria-hidden="true" class="app-sub-fixed">·</span><span class="app-sub-fixed tabular-nums" style="color:#D97706;font-weight:600">${spRating.toFixed(1)} ★</span>` : ""}
+                          <span aria-hidden="true" class="app-sub-fixed">·</span>
+                          <span class="tabular-nums app-sub-fixed">${esc(sp.sizeLabel)}</span>
+                        </div>
+                      </div>
+                      ${actionButtonHtml(sp)}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+
+            ${featuredApps.length > 1 ? `
+              <div class="section-head">
+                <h2 class="section-title">Sélection incontournable</h2>
+                <button type="button" class="section-link" id="go-apps">Tout voir</button>
+              </div>
+              <div class="featured-rail">
+                ${featuredApps.map(app => `
+                  <div class="featured-card" style="cursor:pointer;background:${hexToTint(app.accentColor, 0.06)};border-color:${hexToTint(app.accentColor, 0.18)}" data-open="${esc(app.id)}">
+                    ${tileHtml(app, "tile-lg")}
+                    <div style="font-size:14px;font-weight:700;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(app.name)}</div>
+                    <div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(app.platformLabel)}</div>
+                    <div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:700">
+                      <span class="tabular-nums" style="color:var(--text-secondary)">
+                        <span style="color:#F59E0B">★</span> ${getAppRating(app) ? getAppRating(app).toFixed(1) : "Nouveau"}
+                      </span>
+                      <span style="color:var(--primary)">Gratuit</span>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : ""}
+          ` : ""}
+
+          <div class="section-head">
+            <h2 class="section-title">${esc(listHeading)}</h2>
+            <span class="muted tabular-nums">${filteredPool.length} app${filteredPool.length > 1 ? "s" : ""}</span>
+          </div>
+          ${filteredPool.length
+            ? `<div class="list-box">${filteredPool.map((a, idx) => appRowHtml(a, idx)).join("")}</div>`
+            : `<div class="card-soft" style="text-align:center;padding:28px 16px"><p class="muted" style="margin:0">Aucune application dans cette catégorie pour le moment.</p></div>`
+          }
+        `}
+      `;
+
+      const input = document.getElementById("catalog-search");
+      if (input) {
+        input.addEventListener("input", e => {
+          const pos = e.target.selectionStart;
+          searchQuery = e.target.value;
+          render();
+          const reInput = document.getElementById("catalog-search");
+          if (reInput) {
+            reInput.focus();
+            if (typeof pos === "number") reInput.setSelectionRange(pos, pos);
+          }
+        });
+      }
+
+      document.getElementById("clear-search")?.addEventListener("click", () => {
+        searchQuery = "";
+        render();
+      });
+
+      document.getElementById("go-apps")?.addEventListener("click", () => {
+        activeTab = "apps";
+        selectedCategory = "Tout";
+        history.replaceState(null, "", "/?tab=apps");
+        renderTabbar("apps", apps);
+        render();
+      });
+
+      main.querySelectorAll("[data-cat]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          selectedCategory = btn.getAttribute("data-cat") || "Tout";
+          render();
+        });
+      });
+
+      main.querySelectorAll("[data-dl]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          const id = btn.getAttribute("data-dl");
+          const target = apps.find(a => a.id === id);
+          if (target) triggerAppDownload(target);
+        });
+      });
+
+      main.querySelectorAll("[data-open]").forEach(el => {
+        el.addEventListener("click", () => {
+          const id = el.getAttribute("data-open");
+          if (id) location.href = `/apps/${encodeURIComponent(id)}`;
+        });
+      });
+    }
+
+    // Intercept bottom tab links on index for instant smooth switching across Explorer / Top Apps / Jeux
+    document.querySelector(".tabbar")?.addEventListener("click", e => {
+      const link = e.target.closest("a.tab");
+      if (!link) return;
+      const href = link.getAttribute("href") || "";
+      if (href === "/" || href.startsWith("/?tab=")) {
+        e.preventDefault();
+        activeTab = href === "/?tab=apps" ? "apps" : href === "/?tab=games" ? "games" : "explore";
+        selectedCategory = "Tout";
+        searchQuery = "";
+        history.replaceState(null, "", href);
+        renderTabbar(activeTab, apps);
+        render();
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    });
+
+    loadCatalog();
   </script>
 </body>
 </html>
